@@ -2168,6 +2168,7 @@ img, svg{max-width:100%}
   </div>
   <div style="display:flex;justify-content:flex-end;margin-bottom:6px">
     <button class="btn primary" style="font-size:13px" onclick="guardarMatricula()"><i class="ti ti-check"></i>Guardar Reserva y Matrícula</button>
+    <button class="btn" style="font-size:13px;margin-left:8px" onclick="openMatriculaCiclo()">Aplicar matrícula del ciclo</button>
   </div>
   <div style="font-size:11px;color:#888;margin:0 0 16px 2px">
     Al agregar un concepto "Matrícula" o "Reserva de vacante" en la ficha de deuda y pagos de un alumno, el monto se autocompleta con estos valores — y si el alumno ya tiene pagada la Reserva, la Matrícula se autocompleta directamente con la diferencia.
@@ -4583,12 +4584,68 @@ function activarIngresantes(){
   const y = cicloCalendario(); let n=0;
   alumnos.forEach(a=>{
     if(esVacMat(a) && a.cicloIngreso && Number(a.cicloIngreso)<=y && a.cicloCargado && Number(a.cicloCargado)<y){
-      a.estado='Al día'; a.cicloIngreso=null; a.cicloCargado=null;
+      a.estado='Al día'; a.ingresoCiclo=Number(a.cicloIngreso); a.cicloIngreso=null; a.cicloCargado=null;
       recalcDeuda(a); n++;
     }
   });
   return n;
 }
+// ── Matrícula del ciclo (enero/febrero) ─────────────────────────────────────
+// Ingresantes: matrícula - reserva si tienen cuota vacante (la impaga queda aparte); si no, matrícula completa.
+// Resto de los alumnos (4° incluido): matrícula completa según carrera y año.
+function matCicloPendientes(y, mat){
+  return alumnos.map(a=>{
+    if(a.estado==='Baja') return null;
+    const ingresante = Number(a.ingresoCiclo)===y || (esVacMat(a) && Number(a.cicloIngreso)===y);
+    if(!ingresante && esVacMat(a) && Number(a.cicloIngreso)>y) return null;
+    const cs = a.conceptos||[];
+    if(cs.some(c=>(c.tipo==='Matrícula'||c.tipo==='Diferencia') && (ingresante || c.ciclo===y))) return null;
+    const total = isEF123(a) ? mat.ef123 : mat.general;
+    const conReserva = ingresante && cs.some(c=>c.tipo==='Reserva de vacante');
+    return { a, ingresante, tipo: conReserva?'Diferencia':'Matrícula',
+             monto: conReserva ? Math.max(0, total-(mat.reserva||0)) : total };
+  }).filter(Boolean);
+}
+function openMatriculaCiclo(){
+  const y = cicloCalendario(), mat = getMatriculaVigente(), lista = matCicloPendientes(y, mat);
+  if(!lista.length){ showToast('No hay matrículas pendientes para '+y); return; }
+  let m = document.getElementById('modal-mat-ciclo');
+  if(!m){ m=document.createElement('div'); m.id='modal-mat-ciclo'; m.className='overlay'; document.body.appendChild(m); }
+  const faltan = !(mat.general>0 && mat.ef123>0 && mat.reserva>0);
+  const sinCierre = !aniosCargar().some(s=>s.tipo==='cierre-anio' && String(s.label).includes(String(y-1)));
+  m.innerHTML = `<div class="modal" style="max-width:640px;max-height:85vh;overflow:auto">
+    <h3>Aplicar matrícula ${y}</h3>
+    <p style="font-size:13px">Reserva ${fmt(mat.reserva)} · Matrícula general ${fmt(mat.general)} · Ed. Física 1° a 3° ${fmt(mat.ef123)}</p>
+    ${sinCierre?`<div class="dash-alert info">No encuentro el cierre de año ${y-1}. Hacelo antes: si no, los años no están promovidos.</div>`:''}
+    ${faltan?'<div class="dash-alert info">Falta cargar algún valor en Reserva y Matrícula.</div>':''}
+    <table style="width:100%;font-size:13px">${lista.map((p,i)=>`<tr><td><input type="checkbox" class="mc-chk" data-i="${i}" checked></td><td>${miniEsc(p.a.nombre)}</td><td>${miniEsc(p.a.carrera||'')} ${p.a.anio||''}</td><td>${p.ingresante?'Ingresante · ':''}${p.tipo}</td><td style="text-align:right">${fmt(p.monto)}</td></tr>`).join('')}</table>
+    <label style="display:block;margin:12px 0;font-size:13px"><input type="checkbox" id="mc-ok" ${faltan?'disabled':''} onchange="document.getElementById('mc-aplicar').disabled=!this.checked"> Los valores de arriba son los de ${y}</label>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" onclick="closeModal('modal-mat-ciclo')">Ahora no</button><button class="btn primary" id="mc-aplicar" disabled>Aplicar</button></div></div>`;
+  document.getElementById('mc-aplicar').onclick = ()=>{
+    const ids = [...m.querySelectorAll('.mc-chk:checked')].map(c=>lista[c.dataset.i].a.id);
+    let n=0;
+    // Se recalcula al confirmar, por si llegaron cambios desde otra PC
+    matCicloPendientes(y, mat).forEach(p=>{
+      if(!ids.includes(p.a.id)) return;
+      p.a.conceptos = [...(p.a.conceptos||[]), {tipo:p.tipo, monto:p.monto, pagado:false, ciclo:y, descripcion:String(y)}];
+      recalcDeuda(p.a); n++;
+    });
+    save(); renderStats(); renderAlumnosActual(); closeModal('modal-mat-ciclo');
+    showToast(`Matrícula ${y} aplicada a ${n} alumnos`);
+  };
+  m.classList.add('open');
+}
+// Se abre sola en enero/febrero, una vez por sesión, si todavía no se aplicó
+let _matCicloAvisado = false;
+function revisarMatriculaCiclo(){
+  const y = cicloCalendario();
+  if(_matCicloAvisado || new Date().getMonth()>1) return;
+  if(alumnos.some(a=>(a.conceptos||[]).some(c=>c.ciclo===y))) return;
+  if(!matCicloPendientes(y, getMatriculaVigente()).length) return;
+  _matCicloAvisado = true;
+  openMatriculaCiclo();
+}
+
 function toggleFuturos(){ verFuturos=!verFuturos; page=1; renderStats(); renderTable(); }
 let selected = new Set();
 let editingId = null;
@@ -4753,6 +4810,7 @@ async function load(){
       renderStats();
       renderTable();
       dashRefrescarSiVisible();
+      setTimeout(revisarMatriculaCiclo, 4000);
     });
     window._fb.listen(MES_KEY, data => {
       mes = data;
@@ -8649,7 +8707,7 @@ function ejecutarCierreAnio(){
   let promovidos = 0;
   alumnos.forEach(a=>{
     if(a.estado==='Baja') return;
-    if(esIngresante(a)) return; // ingresantes (Vacante/Matrícula de ciclo futuro): conservan su año de ingreso
+    if(esIngresante(a) || Number(a.ingresoCiclo)>=cicloCalendario()) return; // ingresantes (Vacante/Matrícula de ciclo futuro): conservan su año de ingreso
     const nuevo = ANIO_SIGUIENTE[a.anio];
     if(nuevo && nuevo!==a.anio){
       a.anio = nuevo;
