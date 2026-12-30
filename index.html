@@ -2080,6 +2080,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
           <button class="dd-item" id="nav-dd-cobranza" onclick="switchTab('cobranza',this)"><i class="ti ti-file-invoice"></i>Facturación</button>
           <button class="dd-item" id="nav-dd-caja" onclick="switchTab('caja',this)"><i class="ti ti-cash"></i>Control Caja</button>
           <button class="dd-item" id="nav-dd-conciliacion" onclick="switchTab('conciliacion',this)"><i class="ti ti-building-bank"></i>Conciliación</button>
+          <button class="dd-item" id="nav-dd-debitos" onclick="switchTab('debitos',this)"><i class="ti ti-credit-card"></i>Débitos</button>
         </div>
       </div>
 
@@ -2097,7 +2098,6 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
       <div class="tab-group" onmouseenter="ddShow('dd-sistema')" onmouseleave="ddHide('dd-sistema')">
         <button class="tab tab-group-btn" id="nav-sistema-group" onclick="ddToggle('dd-sistema',event)"><i class="ti ti-settings"></i>Sistema</button>
         <div class="tab-dropdown" id="dd-sistema">
-          <button class="dd-item" id="nav-dd-debitos" onclick="switchTab('debitos',this)"><i class="ti ti-credit-card"></i>Débitos</button>
           <button class="dd-item" id="nav-dd-impexp-global" onclick="switchTab('impexp-global',this)"><i class="ti ti-database-export"></i>Copia completa</button>
         </div>
       </div>
@@ -2290,7 +2290,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
     </div>
 
     <div class="table-wrap">
-      <table class="desk-alumnos"><colgroup><col style="width:36px"><col style="width:23%"><col style="width:19%"><col style="width:8%"><col style="width:24%"><col style="width:10%"><col style="width:145px"></colgroup>
+      <table class="desk-alumnos"><colgroup><col style="width:36px"><col style="width:24%"><col style="width:14%"><col style="width:8%"><col style="width:25%"><col style="width:10%"><col style="width:215px"></colgroup>
         <thead>
           <tr>
             <th style="width:36px"><input type="checkbox" id="inac-chk-all" onchange="inacToggleAll(this)" title="Seleccionar todos en esta página"></th>
@@ -3639,6 +3639,7 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
         Incluir los archivos que se habían guardado en la vieja pestaña Archivos
       </label>
       <button class="btn primary" id="impexp-btn-exportar" onclick="impExpExportar()"><i class="ti ti-file-download"></i> Exportar todo a JSON</button>
+      <p id="copia-ultima" class="copia-ult"></p>
       <div id="impexp-export-status" style="font-size:13px;color:#5B675F;margin-top:10px"></div>
     </div>
 
@@ -5602,7 +5603,7 @@ function renderTable(){
         ? `<span class="pagos-n">${pagados.length} pago${pagados.length!==1?'s':''}</span>`+favorTag
         : favorTag.trim();
 
-    const newCarrera = !orden && (!prev || prev.carrera !== a.carrera);
+    const newCarrera = !orden && (i===0 || !prev || prev.carrera !== a.carrera);
     const newAnio    = !orden && !newCarrera && prev && prev.anio !== a.anio;
 
     const delGrupo = newCarrera ? filtered.filter(x=>x.carrera===a.carrera) : null;
@@ -5613,7 +5614,7 @@ function renderTable(){
     const row = `<tr class="fila-carr" style="--cc:${colorCarrera(a.carrera)}">
       <td><input type="checkbox" ${chk} onchange="toggleSel(${a.id},this)"></td>
       <td style="font-weight:500"><button type="button" class="nombre-link" onclick="fichaAbrir(${a.id})" title="Abrir la ficha">${a.nombre}</button>${deskObsLink(a,false)}</td>
-      <td><strong class="anio-fuerte">${a.anio?a.anio+' año':'—'}</strong>${carreraTag(a.carrera)}</td>
+      <td><strong class="anio-fuerte">${a.anio?a.anio+' año':'—'}</strong>${orden?carreraTag(a.carrera):''}</td>
       <td>${matriculaNueva(a)?`<span class="badge vacante">Matrícula</span>${a.estado==='Al día'?'':` <span class="badge ${badgeClass}">${a.estado}</span>`}`:`<span class="badge ${badgeClass}">${a.estado}</span>`}${a.acuerdo&&a.estado==='Acuerdo'?`<div style="font-size:12px;color:#7A4D00;margin-top:2px">${planTexto(a)||`${a.acuerdo.fecha?'Hasta: '+a.acuerdo.fecha.split('-').reverse().join('/'):''} ${a.acuerdo.monto?'· $'+a.acuerdo.monto.toLocaleString('es-AR'):''}`}</div>`:''}</td>
       <td style="max-width:240px"><div class="${a.deuda>0?'monto-deuda':'monto-ok'}">${a.deuda>0?fmt(a.deuda):'Sin deuda'}</div><div class="deuda-conceptos">${tagsHtml}</div></td>
       <td class="num">${fmt(a.cuota)}</td>
@@ -5962,7 +5963,7 @@ function switchTab(tab, el){
     'becas':'nav-alumnos-group','asistencias':'nav-alumnos-group','acuerdos':'nav-alumnos-group',
     'aranceles':'nav-finanzas-group','cobranza':'nav-finanzas-group','caja':'nav-finanzas-group','conciliacion':'nav-finanzas-group',
     'proveedores':'nav-pagos-group','presupuestos':'nav-pagos-group','bonos':'nav-pagos-group',
-    'debitos':'nav-sistema-group','impexp-global':'nav-sistema-group'
+    'debitos':'nav-finanzas-group','impexp-global':'nav-sistema-group'
   };
   const groupId = groups[tab];
   if(groupId){ const g=document.getElementById(groupId); if(g) g.classList.add('active'); }
@@ -5999,6 +6000,7 @@ function switchTab(tab, el){
   if(tab==='resumen-mensual'){ rmVer = ''; renderResumenMensual(); }
   if(tab==='anios') renderAnios();
   if(tab==='debitos') debInit();
+  if(tab==='impexp-global') copiaPintar();
   if(tab==='asistencias') asistInit();
   if(tab==='bonos'){ bonosInit(); if(typeof bpProfesInit==='function') bpProfesInit(); }
   if(tab==='impexp-global'){ ['impexp-export-status','impexp-import-status','impexp-import-preview','impexp-import-error','impexp-import-resultado'].forEach(id=>{const e=document.getElementById(id); if(e){e.style.display='none'; e.textContent='';} }); const bi=document.getElementById('impexp-btn-importar'); if(bi) bi.style.display='none'; const bm=document.getElementById('impexp-btn-mezclar'); if(bm) bm.style.display='none'; const br=document.getElementById('impexp-btn-reintentar-fallidas'); if(br) br.style.display='none'; const nf=document.getElementById('impexp-nombre-archivo'); if(nf) nf.textContent=''; const fi=document.getElementById('impexp-input-file'); if(fi) fi.value=''; window._impExpPendiente = null; window._impExpUltimoResultado = null; }
@@ -7161,6 +7163,28 @@ function bulkEliminar(){
   alumnos = alumnos.filter(x=>!selected.has(x.id));
   selected.clear();save();buildCarreraFilter();renderStats();renderAlumnosActual();
 }
+// ── Aranceles: los pesos se muestran con puntos y coma ─────────
+(function(){
+  const base = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+  const lindo = n=>n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:'always'});
+  ['am-curricular','am-seguro','am-asistencia','ef-curricular','ef-extracurricular','ef-seguro','ef-asistencia','mat-reserva','mat-general','mat-ef123'].forEach(id=>{
+    const e = document.getElementById(id); if(!e) return; const v0 = e.value; e.type = 'text'; e.inputMode = 'decimal'; e.autocomplete = 'off';
+    const leer = ()=>{ const t = base.get.call(e).trim(); return t ? String(cajaNum(t)) : ''; };
+    Object.defineProperty(e,'value',{configurable:true, get:leer, set:v=>base.set.call(e, v===''||v==null||isNaN(Number(v)) ? '' : lindo(Number(v)))});
+    e.value = v0; e.addEventListener('blur', ()=>{ e.value = leer(); });
+  });
+})();
+// ── Copia completa: cuándo se bajó la última ─────────
+const COPIA_KEY = 'iscm_ultima_copia_v1';
+async function copiaPintar(){
+  const e = document.getElementById('copia-ultima'); let d = null;
+  try{ d = window._fb ? await window._fb.get(COPIA_KEY) : null; }catch(x){}
+  if(!d) try{ d = JSON.parse(localStorage.getItem(COPIA_KEY)||'null'); }catch(x){}
+  const f = d && d.ts ? new Date(d.ts) : null, dias = f ? Math.round((agDate(agYmd(new Date()))-agDate(agYmd(f)))/864e5) : 0;
+  e.className = 'copia-ult'+(!f||dias>30?' vieja':'');
+  e.textContent = !f ? 'Todavía no hay ninguna copia registrada. Conviene bajar una por mes, antes del cierre.' : `Última copia: ${fmtFecha(agYmd(f))} (${dias===0?'hoy':dias===1?'ayer':'hace '+dias+' días'}).${dias>30?' Ya conviene bajar otra.':''}`;
+}
+function copiaAnotar(){ const d = {ts:Date.now()}; try{ localStorage.setItem(COPIA_KEY, JSON.stringify(d)); }catch(x){} const p = window._fb ? window._fb.set(COPIA_KEY, d).catch(()=>{}) : Promise.resolve(); p.then(copiaPintar); }
 // ── Aumentos de proveedores ─────────────────────────────────
 // Importes habituales de un proveedor, del más viejo al más nuevo. Se saltean los que se salen de lo normal
 // (un pago doble, medio aguinaldo, un arreglo suelto) comparándolos con las facturas de al lado.
@@ -7768,7 +7792,7 @@ function renderInactivos(){
       : `<div class="monto-ok">—</div><div class="deuda-conceptos"><span style="color:#0A7A2F;font-size:13px;font-weight:500"><i class="ti ti-check" style="margin:0 2px 0 0"></i>Sin deuda</span></div>`;
     const isChecked = inacSelected.has(a.id);
 
-    const newCarrera = !prev || prev.carrera !== a.carrera;
+    const newCarrera = i===0 || !prev || prev.carrera !== a.carrera;
     const newAnio    = !newCarrera && prev && prev.anio !== a.anio;
     const sepCarrera = (agrupar && newCarrera) ? `<tr class="carr-sep"><td colspan="7">${carreraCab(a.carrera)}</td></tr>` : '';
     const sepAnio    = (agrupar && newAnio)    ? `<tr class=\"anio-sep\"><td colspan=\"7\">${a.anio||'Sin'} año</td></tr>` : '';
@@ -7776,12 +7800,12 @@ function renderInactivos(){
     const row = `<tr style="${isChecked?'background:#fff0f0':''}" id="inac-row-${a.id}">
       <td><input type="checkbox" class="inac-row-chk" data-id="${a.id}" ${isChecked?'checked':''} onchange="inacToggleRow(${a.id},this.checked)"></td>
       <td style="font-weight:500"><button type="button" class="nombre-link" onclick="fichaAbrir(${a.id})" title="Abrir la ficha">${a.nombre}</button>${deskObsLink(a,true)}</td>
-      <td>${a.carrera?carreraTag(a.carrera):'<span style="color:#B42318">'+carreraLbl+'</span>'}<small class="desk-student-year">${a.anio||'—'}</small></td>
+      <td>${agrupar && a.carrera ? '' : a.carrera?carreraTag(a.carrera):'<span style="color:#B42318">'+carreraLbl+'</span>'}<small class="desk-student-year">${a.anio||'—'}</small></td>
       <td><span class="badge baja">Baja</span></td>
       <td style="max-width:240px">${deudaHtml}</td>
       <td style="color:#4A564E">${a.fechaBaja||'—'}</td>
       <td style="white-space:nowrap;text-align:right">
-        <button class="btn success sm" onclick="openReactivar(${a.id})"><i class="ti ti-refresh"></i>Reactivar</button>
+        ${a.deuda>0?`<button class="btn primary sm" onclick="openPago(${a.id})"><i class="ti ti-cash"></i>Registrar pago</button>`:`<button class="btn success sm" onclick="openReactivar(${a.id})"><i class="ti ti-refresh"></i>Reactivar</button>`}
         <button type="button" class="btn sm icon-only" onclick="abrirMenuInactivo(${a.id},this,event)" title="Más acciones" aria-label="Más acciones"><i class="ti ti-dots-vertical"></i></button>
       </td>
     </tr>`;
@@ -7808,7 +7832,7 @@ function abrirMenuInactivo(id, btn, ev){
   m.className = 'alu-menu';
   m._for = btn;
   m.innerHTML = `
-    ${a.deuda>0?'<button type="button" data-act="deuda"><i class="ti ti-credit-card"></i>Deuda / Pago</button>':''}
+    ${a.deuda>0?'<button type="button" data-act="reactivar"><i class="ti ti-refresh"></i>Reactivar alumno</button>':''}
     <button type="button" data-act="edit"><i class="ti ti-edit"></i>Editar inactivo</button>
     <button type="button" data-act="obs"><i class="ti ti-note"></i>${a.observaciones?'Editar observación':'Agregar observación'}</button>
     <div class="alu-menu-sep"></div>
@@ -7824,7 +7848,7 @@ function abrirMenuInactivo(id, btn, ev){
     e.stopPropagation();
     const act = b.dataset.act;
     cerrarMenuInactivo();
-    if(act==='deuda') openPago(id);
+    if(act==='reactivar') openReactivar(id);
     else if(act==='edit') openEdit(id);
     else if(act==='obs') editarObsInactivo(id);
     else if(act==='del') eliminarAlumno(id);
@@ -9073,6 +9097,7 @@ function confirmarPago(){
 // ══════════════════════════════════════════════════════════════
 const ALERTA_ICONOS = { danger:'ti-alert-triangle', warn:'ti-alert-circle', ok:'ti-circle-check', info:'ti-info-circle' };
 
+function ahoraTexto(){ const d = new Date(), z = n=>String(n).padStart(2,'0'); return `${z(d.getDate())}/${z(d.getMonth()+1)}/${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`; }
 function dashIrAlumnos(estado){
   switchTab('alumnos', document.getElementById('nav-dd-alumnos'));
   const est = document.getElementById('fil-estado');
@@ -9261,7 +9286,7 @@ function renderDashboard(){
     </div>
 
     <div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 0;font-size:13px;color:#5B675F">
-      <span>Actualizado: ${new Date().toLocaleString('es-AR')} · Período: ${mes||'—'}</span>
+      <span>Actualizado: ${ahoraTexto()} · Período: ${mes||'—'}</span>
       <button class="btn sm" onclick="renderDashboard()"><i class="ti ti-refresh"></i>Actualizar</button>
     </div>
   `;
@@ -9338,7 +9363,7 @@ function renderIndicadores(){
 
   const html = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin:0 0 12px;font-size:12px;color:#5B675F">
-      <span>Actualizado: ${new Date().toLocaleString('es-AR')} · Período: ${mes||'—'}</span>
+      <span>Actualizado: ${ahoraTexto()} · Período: ${mes||'—'}</span>
       <button class="btn sm" onclick="renderIndicadores()" style="font-size:12px"><i class="ti ti-refresh"></i>Actualizar</button>
     </div>
     <div class="dash-2col" style="margin-bottom:14px">
@@ -9746,7 +9771,7 @@ function guardarBorrador(tipo){
   const vals = getArancelVals(tipo);
   const saved = localStorage.getItem(ARANCEL_DRAFT_KEY);
   let d = {}; try{ if(saved) d=JSON.parse(saved); }catch(e){}
-  d[tipo] = { ...vals, _fecha: new Date().toLocaleString('es-AR') };
+  d[tipo] = { ...vals, _fecha: ahoraTexto() };
   localStorage.setItem(ARANCEL_DRAFT_KEY, JSON.stringify(d));
   actualizarEstadoBorradores();
   showToast('Borrador guardado. Los alumnos no fueron modificados.');
@@ -10113,7 +10138,7 @@ function getArancelHistorial(){
 
 function registrarCambioArancel(tipo, viejos, nuevos, totalViejo, totalNuevo){
   const hist = getArancelHistorial();
-  const fecha = new Date().toLocaleString('es-AR');
+  const fecha = ahoraTexto();
   const label = tipo==='ef123' ? 'Ed. Física 1°-3°' : 'Carreras generales';
   const campos = {
     curricular:'Enseñanza Curricular', extracurricular:'Extracurricular',
@@ -10532,20 +10557,15 @@ function descargarCSV(nombre, headers, rows){
 function getBecasDashStats(){
   const activos = alumnos.filter(a=>a.estado!=='Baja'&&a.estado!=='Vacante'&&a.estado!=='Matrícula');
   const nombresActivos = new Set(activos.map(a=>normalizar(a.nombre)));
-  const becasActivas = BECAS_SOCIO.filter(b=>nombresActivos.has(normalizar(b.alumno)));
-  const totalDesc = becasActivas.reduce((s,b)=>{
-    const a = activos.find(al=>normalizar(al.nombre)===normalizar(b.alumno));
-    if(!a) return s;
-    const tipo = arancelTipoAlumno(a);
-    const vig = calcBaseArancel(tipo, getArancelVigente(tipo));
-    const desc = vig.baseBecable * (b.pctAplicar||0);
-    return s+desc;
-  },0);
+  const deAlumno = n=>activos.find(al=>normalizar(al.nombre)===normalizar(n));
+  const becasActivas = [...BECAS_SOCIO.filter(b=>nombresActivos.has(normalizar(b.alumno))).map(b=>({a:deAlumno(b.alumno), carrera:b.carrera, pct:b.pctAplicar||0})),
+    ...HIJOS_PROF.filter(h=>h.hijo && !h.suspendida && nombresActivos.has(normalizar(h.hijo))).map(h=>({a:deAlumno(h.hijo), carrera:deAlumno(h.hijo).carrera, pct:h.pct||0}))];
+  const totalDesc = becasActivas.reduce((s,b)=>{ const tipo = arancelTipoAlumno(b.a); return s + calcBaseArancel(tipo, getArancelVigente(tipo)).baseBecable * b.pct; },0);
   const porCarrera = {};
   becasActivas.forEach(b=>{ porCarrera[b.carrera]=(porCarrera[b.carrera]||0)+1; });
   const topCarrera = Object.entries(porCarrera).sort((a,b)=>b[1]-a[1])[0];
   return { total:becasActivas.length, pct: activos.length>0?Math.round(becasActivas.length/activos.length*100):0,
-    totalDesc, topCarrera };
+    totalDesc, topCarrera, porCarrera };
 }
 
 // ── 4. ALERTA beca huérfana al dar de BAJA ───────────────────
@@ -12812,8 +12832,7 @@ function renderBecas(){
       ? `<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:8px 12px;font-size:13px;color:#b91c1c;margin-top:8px"><i class="ti ti-alert-triangle" style="margin-right:6px"></i>${huerfanas} beca${huerfanas>1?'s':''} sin alumno activo en el padrón</div>`
       : '';
 
-    const porCar = {};
-    BECAS_SOCIO.forEach(b=>{ if(alumnoActivoExiste(b.alumno)) porCar[b.carrera]=(porCar[b.carrera]||0)+1; });
+    const porCar = bStats.porCarrera;
     const carEntries = Object.entries(porCar).sort((a,b)=>b[1]-a[1]);
     const carMax = Math.max(...carEntries.map(e=>e[1]),1);
     const barrasCarrera = carEntries.map(([c,n])=>
@@ -13936,6 +13955,10 @@ function renderProvStats(){
     <div class="stat" title="No incluye las filas en Esperando factura"><div class="stat-label">Monto total · sin espera</div><div class="stat-value">${provFmt(montoTotal)}</div></div>
     <div class="stat" title="No incluye las filas en Esperando factura"><div class="stat-label">Monto pendiente · sin espera</div><div class="stat-value danger">${provFmt(montoPend)}</div></div>
     ${nOcultos>0 ? `<div class="stat"><div class="stat-label">Filas ocultas</div><div class="stat-value" style="color:#5B675F">${nOcultos}</div></div>` : ''}
+    ${(()=>{ // incluye las ocultas; una factura cargada dos veces igual cuenta una sola
+      const hoy = provHoyLocalISO(), vistas = new Set(), L = proveedores.filter(p=>{ if(p.pagado!=='SI') return false; const k = p.nFactura ? [normalizar(p.nombre),p.nFactura,p.precio,p.fechaPago].join('|') : 'id'+p.id; if(vistas.has(k)) return false; vistas.add(k); return true; });
+      const suma = (n)=>L.filter(p=>String(p.fechaPago||p.fechaVencimiento||'').slice(0,n)===hoy.slice(0,n)).reduce((t,p)=>t+(Number(p.precio)||0),0);
+      return `<div class="stat" title="Por fecha de pago. Incluye las facturas ocultas."><div class="stat-label">Pagado en ${new Date().toLocaleDateString('es-AR',{month:'long'})}</div><div class="stat-value">${provFmt(suma(7))}</div><small class="prov-anio">En ${hoy.slice(0,4)}: ${provFmt(suma(4))}</small></div>`; })()}
   `;
   flowMarkStats('prov-stats-row',[{index:1,tab:'proveedores',value:'NO',label:'Ver facturas pendientes de pago'}]);
 
@@ -15592,6 +15615,12 @@ function debSincronizarFirebase(){
 // Lee la rendición del Galicia, busca cada cobro por DNI (o CBU) y lo cruza con la cuota que tenga ese importe exacto.
 // TXT (ancho fijo): 0-3 tipo (0370 cobrado, 0360 rechazado) · 4-25 DNI · 26-51 CBU · 52-66 referencia · 67-74 fecha · 75-88 importe
 let _rd = null;
+const RD_DESDE = '20261215'; // antes de esta fecha los débitos se marcaban a mano: una cuota ya paga no significa pago doble
+function rdPorDonde(a, c){ // si el otro pago pasó por Control Caja, dice cuándo
+  const L = [...cajaMovimientos, ...((cajaHist&&cajaHist.meses)||[]).flatMap(m=>m.movimientos||[])];
+  const m = L.filter(m=>m.alumnoId===a.id && (m.conceptosSaldadosRef||[]).some(x=>cajaRefMatch(c,x))).pop();
+  return m ? 'por Control Caja'+(m.fecha?' el '+fmtFecha(m.fecha):'') : c.debito ? 'con otro débito'+(c.debitoFecha?' del '+debFormatearFecha(c.debitoFecha):'') : 'por otro medio';
+}
 function rdParsear(texto){
   const L = texto.split(/\r\n|\n|\r/).filter(l=>l.trim()), out = []; let pie = null;
   if(!L.length) throw new Error('El archivo está vacío.');
@@ -15637,7 +15666,12 @@ function rdCruzar(filas){
       if(otra) return {...f, tipo:'revisar', nota:`También tiene paga ${conceptoNombre(otra)}, del mismo importe.`};
       return {...f, tipo:'ok', si:true};
     }
-    if((a.conceptos||[]).some(c=>c.pagado && Math.abs(c.monto-f.monto)<0.015)) return {...f, tipo:'ya'};
+    const pagas = (a.conceptos||[]).map((c,i)=>({c,i})).filter(p=>p.c.pagado && Math.abs(p.c.monto-f.monto)<0.015 && !usados.has(a.id+'|'+p.i));
+    if(pagas.length){
+      if(x.fecha<RD_DESDE || pagas.some(p=>(p.c.debitoDoble||[]).includes(x.ref))) return {...f, tipo:'ya'};
+      const p = pagas.filter(p=>!p.c.debito).pop() || pagas[pagas.length-1]; usados.add(a.id+'|'+p.i);
+      return {...f, tipo:'doble', idx:p.i, mismo:false, nota:`${conceptoNombre(p.c)} ya estaba paga ${rdPorDonde(a,p.c)}.`};
+    }
     return {...f, tipo:'revisar', idx:-1, nota:P.length ? 'Ninguna cuota pendiente tiene ese importe.' : 'No tiene nada pendiente en la app.'};
   });
 }
@@ -15651,9 +15685,9 @@ async function rdLeer(file){
 }
 const rdSuma = L=>_r2(L.reduce((t,x)=>t+x.monto,0));
 function rdUsa(x){ if(!x.a || x.idx==null || x.idx<0 || (x.tipo==='ok' && !x.si) || !(x.tipo==='ok'||x.tipo==='revisar')) return 0; return Math.min(x.monto, x.a.conceptos[x.idx].monto); }
-function rdCambia(k, v){ const x = _rd.F[k]; if(x.tipo==='ok') x.si = v; else x.idx = Number(v); rdPintar(); }
+function rdCambia(k, v){ const x = _rd.F[k]; if(x.tipo==='ok') x.si = v; else if(x.tipo==='doble') x.mismo = v==='mismo'; else x.idx = Number(v); rdPintar(); }
 function rdPintar(){
-  const F = _rd.F, de = t=>F.map((x,k)=>({...x,k})).filter(x=>x.tipo===t), ok = de('ok'), rev = de('revisar'), ya = de('ya'), no = de('noesta'), rec = de('rechazado'), cob = F.filter(x=>!x.cod);
+  const F = _rd.F, de = t=>F.map((x,k)=>({...x,k})).filter(x=>x.tipo===t), ok = de('ok'), rev = de('revisar'), ya = de('ya'), no = de('noesta'), dob = de('doble'), dev = dob.filter(x=>!x.mismo), rec = de('rechazado'), cob = F.filter(x=>!x.cod);
   const van = F.filter(x=>rdUsa(x)>0), tomadas = new Set(van.map(x=>x.a.id+'|'+x.idx)), repe = van.length!==tomadas.size, dias = Math.round((agDate(agYmd(new Date()))-agDate(F[0].fecha.replace(/(....)(..)(..)/,'$1-$2-$3')))/864e5);
   const quien = x=>x.a ? `<strong>${miniEsc(x.a.nombre)}</strong>` : `<strong>DNI ${miniEsc(x.dni)}</strong>`, det = x=>x.a ? miniEsc([x.a.carrera,x.a.anio,x.a.estado==='Baja'?'Inactivo':''].filter(Boolean).join(' · ')) : miniEsc(x.ref);
   const caja = (t,L,fila,abierta,clase='')=>L.length?`<details class="rd-caja ${clase}" ${abierta?'open':''}><summary>${t} <b>${L.length}</b><span>${fmt(rdSuma(L))}</span></summary><div>${L.map(fila).join('')}</div></details>`:'';
@@ -15662,39 +15696,44 @@ function rdPintar(){
   const motivos = {}; rec.forEach(x=>(motivos[x.cod]=motivos[x.cod]||[]).push(x));
   const total = rdSuma(cob), usa = _r2(van.reduce((t,x)=>t+rdUsa(x),0)), sobra = _r2(van.reduce((t,x)=>t+x.monto-rdUsa(x),0));
   const linea = (t,n,m,c='')=>`<div class="${c}"><span>${t}</span><i>${n}</i><b>${fmt(m)}</b></div>`;
-  const resto = _r2(total-usa-rdSuma(ya)-rdSuma(no));
+  const resto = _r2(total-usa-rdSuma(ya)-rdSuma(no)-rdSuma(dob));
   document.getElementById('rd-res').innerHTML = `<p class="rd-cab"><strong>Débito del ${debFormatearFecha(F[0].fecha)}</strong> · ${F.length} intentos: ${cob.length} cobrados y ${rec.length} rechazados</p>
     ${dias>45?`<div class="rd-aviso">Este archivo es de hace ${dias} días. Si esos pagos ya los cargaste a mano, revisá bien antes de registrar.</div>`:''}
-    <div class="rd-total">${linea('Cobrado por el banco',cob.length,total,'rd-t')}${linea('Se registra ahora',van.length,usa)}${ya.length?linea('Ya estaba registrado',ya.length,rdSuma(ya)):''}${no.length?linea('No están en la app',no.length,rdSuma(no)):''}${Math.abs(resto)>0.009?linea('Sin registrar, para revisar',cob.length-van.length-ya.length-no.length,resto,'rd-falta'):`<p class="rd-cierra"><i class="ti ti-circle-check"></i> Cierra: suma justo lo que cobró el banco.</p>`}</div>
+    <div class="rd-total">${linea('Cobrado por el banco',cob.length,total,'rd-t')}${linea('Se registra ahora',van.length,usa)}${ya.length?linea('Ya estaba registrado',ya.length,rdSuma(ya)):''}${dev.length?linea('Pagaron también por otro medio',dev.length,rdSuma(dev),'rd-falta'):''}${dob.length>dev.length?linea('Es el mismo pago, cargado a mano',dob.length-dev.length,_r2(rdSuma(dob)-rdSuma(dev))):''}${no.length?linea('No están en la app',no.length,rdSuma(no)):''}${Math.abs(resto)>0.009?linea('Sin registrar, para revisar',cob.length-van.length-ya.length-no.length-dob.length,resto,'rd-falta'):`<p class="rd-cierra"><i class="ti ti-circle-check"></i> Cierra: suma justo lo que cobró el banco.</p>`}</div>
     ${sobra>0.009?`<div class="rd-aviso">El banco cobró ${fmt(sobra)} más que lo que deben las cuotas elegidas. Esa diferencia no se registra.</div>`:''}
     ${repe?'<div class="rd-aviso">Elegiste la misma cuota para dos cobros. Cambiá una para poder registrar.</div>':''}
+    ${dev.length?`<div class="rd-aviso">Hay <strong>${fmt(rdSuma(dev))}</strong> cobrados dos veces, para devolver. Sin eso, el débito automático para cargar en Facturación es <strong>${fmt(_r2(total-rdSuma(dev)))}</strong>.</div>`:''}
+    ${caja('Pagaron también por otro medio',dob,x=>`<div class="rd-fila rd-rev"><span>${quien(x)}<small>${det(x)} · ${miniEsc(x.nota)}</small></span><b>${fmt(x.monto)}</b><select aria-label="Qué pasó con ${miniEsc(x.a.nombre)}" onchange="rdCambia(${x.k},this.value)"><option value="doble" ${x.mismo?'':'selected'}>Pagó dos veces: hay que devolverle</option><option value="mismo" ${x.mismo?'selected':''}>Es este mismo pago, ya lo había cargado a mano</option></select></div>`,true,'rd-ama')}
     ${caja('Para revisar',rev,x=>`<div class="rd-fila rd-rev"><span>${quien(x)}<small>${det(x)} · ${miniEsc(x.nota)}</small></span><b>${fmt(x.monto)}</b>${opciones(x)}</div>`,true,'rd-ama')}
     ${caja('Se registran',ok,x=>`<label class="rd-fila"><input type="checkbox" ${x.si?'checked':''} onchange="rdCambia(${x.k},this.checked)"><span>${quien(x)}<small>${det(x)} · ${miniEsc(conceptoNombre(x.a.conceptos[x.idx]))}</small></span><b>${fmt(x.monto)}</b></label>`,false)}
     ${caja('Ya estaban registrados',ya,simple,false)}
     ${caja('No están en la app',no,simple,no.length<6)}
     ${caja('Rechazados',rec,x=>`<div class="rd-fila"><span>${quien(x)}<small>${miniEsc(debMotivoTexto(x.cod))}</small></span><b>${fmt(x.monto)}</b></div>`,false)}
     ${rec.length?`<p class="plan-nota">Rechazados: ${Object.entries(motivos).sort((a,b)=>b[1].length-a[1].length).map(([c,L])=>`${L.length} por ${miniEsc((DEB_MOTIVOS[c]||c).toLowerCase())}`).join(', ')}. No se les toca nada: la cuota sigue como deuda.</p>`:''}`;
-  const b = document.getElementById('rd-ok'); b.style.display = ''; b.disabled = repe; b.textContent = van.length ? `Registrar ${van.length} pago${van.length!==1?'s':''}` : 'Guardar en el historial';
-  b.classList.toggle('primary', !!van.length);
+  const b = document.getElementById('rd-ok'); b.style.display = ''; b.disabled = repe; b.textContent = van.length ? `Registrar ${van.length} pago${van.length!==1?'s':''}` : dob.length ? 'Guardar' : 'Guardar en el historial';
+  b.classList.toggle('primary', !!(van.length||dob.length));
 }
 async function rdHistorial(F){ // suma los intentos al historial de Débitos, sin repetir los que ya estén
   const nube = window._fb ? await window._fb.get(DEB_KEY) : null, L = Array.isArray(nube) ? nube : debCargar(), clave = d=>[soloDni(d.identificador),d.fechaRaw,d.referencia].join('|'), hay = new Set(L.map(clave));
-  const nuevas = F.map(x=>({identificador:x.dni, fecha:debFormatearFecha(x.fecha), fechaRaw:x.fecha, referencia:x.ref, importe:x.monto, estado:x.cod?'rechazado':'aceptado', motivoCodigo:x.cod, motivoTexto:x.cod?debMotivoTexto(x.cod):'', periodoMes:x.fecha.slice(0,4)+'-'+x.fecha.slice(4,6), periodoDia:Number(x.fecha.slice(6,8))})).filter(d=>!hay.has(clave(d)));
-  if(!nuevas.length) return 0;
+  const dobles = new Set(F.filter(x=>x.tipo==='doble'&&!x.mismo).map(x=>[x.dni,x.fecha,x.ref].join('|'))); let marcadas = 0;
+  L.forEach(d=>{ if(!d.doble && dobles.has(clave(d))){ d.doble = true; marcadas++; } });
+  const nuevas = F.map(x=>({...(x.tipo==='doble'&&!x.mismo?{doble:true}:{}), identificador:x.dni, fecha:debFormatearFecha(x.fecha), fechaRaw:x.fecha, referencia:x.ref, importe:x.monto, estado:x.cod?'rechazado':'aceptado', motivoCodigo:x.cod, motivoTexto:x.cod?debMotivoTexto(x.cod):'', periodoMes:x.fecha.slice(0,4)+'-'+x.fecha.slice(4,6), periodoDia:Number(x.fecha.slice(6,8))})).filter(d=>!hay.has(clave(d)));
+  if(!nuevas.length && !marcadas) return 0;
   const T = [...L,...nuevas], p = d=>`${d.periodoMes||''}-${String(d.periodoDia||0).padStart(2,'0')}`; T.sort((a,b)=>p(b).localeCompare(p(a)) || String(b.fechaRaw||'').localeCompare(String(a.fechaRaw||'')));
-  if(window._fb) await window._fb.set(DEB_KEY, T); localStorage.setItem(DEB_KEY, JSON.stringify(T)); debRender(); return nuevas.length;
+  if(window._fb) await window._fb.set(DEB_KEY, T); localStorage.setItem(DEB_KEY, JSON.stringify(T)); debRender(); return nuevas.length+marcadas;
 }
 async function rdRegistrar(){
-  if(!_rd || guardadoBloqueado()) return; const F = _rd.F, van = F.filter(x=>rdUsa(x)>0), btn = document.getElementById('rd-ok'); if(btn.disabled) return; btn.disabled = true;
+  if(!_rd || guardadoBloqueado()) return; const F = _rd.F, van = F.filter(x=>rdUsa(x)>0), dob = F.filter(x=>x.tipo==='doble'), btn = document.getElementById('rd-ok'); if(btn.disabled) return; btn.disabled = true;
   // Si mientras tanto cambió algo de esos alumnos (en otra compu, por ejemplo), se vuelve a calcular
-  if(van.some(x=>alumnos.find(a=>a.id===x.a.id)!==x.a)){ _rd = {F:rdCruzar(F)}; rdPintar(); showToast('Los datos cambiaron mientras revisabas. Miralo de nuevo antes de registrar.','warn',7000); return; }
+  if([...van,...dob].some(x=>alumnos.find(a=>a.id===x.a.id)!==x.a)){ _rd = {F:rdCruzar(F)}; rdPintar(); showToast('Los datos cambiaron mientras revisabas. Miralo de nuevo antes de registrar.','warn',7000); return; }
   const antes = new Map(); let n = 0;
   van.forEach(x=>{ const a = x.a, c = a.conceptos[x.idx]; if(!antes.has(a.id)) antes.set(a.id, JSON.stringify(a)); conceptoPagar(c, x.monto); c.debito = x.ref; c.debitoFecha = x.fecha; n++; });
+  dob.forEach(x=>{ const c = x.a.conceptos[x.idx]; if(!antes.has(x.a.id)) antes.set(x.a.id, JSON.stringify(x.a)); if(x.mismo){ c.debito = x.ref; c.debitoFecha = x.fecha; } else c.debitoDoble = [...(c.debitoDoble||[]), x.ref]; });
   antes.forEach((_,id)=>{ const a = alumnos.find(z=>z.id===id), est = a.estado; recalcDeuda(a); if(est==='Baja') a.estado = est; });
   const despues = new Map([...antes.keys()].map(id=>[id, JSON.stringify(alumnos.find(a=>a.id===id))]));
   const refrescar = ()=>{ save(); renderStats(); renderAlumnosActual(); if(tabActual==='acuerdos') renderAcuerdos(); dashRefrescarSiVisible(); };
-  if(n) refrescar(); closeModal('modal-rd'); _rd = null;
-  rdHistorial(F).then(h=>{ if(!n) showToast(h?`${h} intentos guardados en el historial de Débitos`:'Ese archivo ya estaba en el historial'); }).catch(()=>showToast('Los pagos se registraron, pero no se pudo guardar el historial de Débitos. Subí el CSV más tarde.','warn',8000));
+  if(antes.size) refrescar(); closeModal('modal-rd'); _rd = null;
+  rdHistorial(F).then(h=>{ if(!n) showToast(dob.length?'Guardado':h?`${h} intentos guardados en el historial de Débitos`:'Ese archivo ya estaba en el historial'); }).catch(()=>showToast('Los pagos se registraron, pero no se pudo guardar el historial de Débitos. Subí el CSV más tarde.','warn',8000));
   if(n) mostrarDeshacer(`${n} pago${n!==1?'s':''} registrado${n!==1?'s':''}: ${fmt(_r2(van.reduce((t,x)=>t+x.monto,0)))}`, ()=>{
     if(guardadoBloqueado()) return; let no = 0;
     alumnos = alumnos.map(a=>{ if(!antes.has(a.id)) return a; if(JSON.stringify(a)!==despues.get(a.id)){ no++; return a; } return JSON.parse(antes.get(a.id)); });
@@ -15927,6 +15966,11 @@ function debExportarExcel(){
   }
 }
 
+// Suma cada cuota rechazada una sola vez (se reintenta varias veces) y solo si al final no se cobró
+function debSinCobrar(L){
+  const M = new Map(); L.forEach(d=>{ const k = soloDni(d.identificador)+'|'+d.referencia, x = M.get(k)||{ok:false,m:0}; if(d.estado==='aceptado') x.ok = true; else x.m = Number(d.importe)||0; M.set(k,x); });
+  return _r2([...M.values()].reduce((t,x)=>t+(x.ok?0:x.m),0));
+}
 let _debMapa = null;
 function debNombre(ident){ if(!_debMapa) _debMapa = new Map(alumnos.filter(a=>a.dni).map(a=>[soloDni(a.dni),a.nombre])); return _debMapa.get(soloDni(ident))||''; }
 function debRender(){
@@ -15944,14 +15988,14 @@ function debRender(){
   // Stats
   const rechazados = rows.filter(r=>r.estado==='rechazado');
   const aceptados = rows.filter(r=>r.estado==='aceptado');
-  const totalRechazado = rechazados.reduce((s,r)=>s+r.importe,0);
+  const totalRechazado = debSinCobrar(rows);
   const statsEl = document.getElementById('deb-stats');
   if(statsEl){
     statsEl.innerHTML = `
-      <div class="stat"><div class="stat-label">TOTAL REGISTROS</div><div class="stat-value">${rows.length}</div></div>
-      <div class="stat"><div class="stat-label">RECHAZADOS</div><div class="stat-value danger">${rechazados.length}</div></div>
-      <div class="stat"><div class="stat-label">ACEPTADOS</div><div class="stat-value success">${aceptados.length}</div></div>
-      <div class="stat"><div class="stat-label">$ RECHAZADO</div><div class="stat-value danger">$${totalRechazado.toLocaleString('es-AR',{minimumFractionDigits:2})}</div></div>
+      <div class="stat"><div class="stat-label">Intentos de cobro</div><div class="stat-value">${rows.length}</div></div>
+      <div class="stat"><div class="stat-label">Rechazados</div><div class="stat-value danger">${rechazados.length}</div></div>
+      <div class="stat"><div class="stat-label">Cobrados</div><div class="stat-value success">${aceptados.length}</div></div>
+      <div class="stat"><div class="stat-label">Nunca se cobró por débito</div><div class="stat-value danger">$${totalRechazado.toLocaleString('es-AR',{minimumFractionDigits:2})}</div></div>
     `;
   }
 
@@ -16041,7 +16085,7 @@ function debRender(){
     const grupoRows = grupos[clave].slice().sort((a,b)=>(a.periodoDia||0)-(b.periodoDia||0));
     const rechGrupo = grupoRows.filter(r=>r.estado==='rechazado');
     const acepGrupo = grupoRows.filter(r=>r.estado==='aceptado');
-    const totalRechGrupo = rechGrupo.reduce((s,r)=>s+r.importe,0);
+    const totalRechGrupo = debSinCobrar(grupoRows);
     const abierto = filtrosActivos || window._debOpenMonths.has(clave);
     const monthLabel = clave==='__sin_periodo__' ? 'Sin período' : nombreMes(clave);
 
@@ -16077,7 +16121,7 @@ function debRender(){
           <td style="font-size:13px">${r.referencia}</td>
           <td style="text-align:right;font-size:13px">$${r.importe.toLocaleString('es-AR',{minimumFractionDigits:2})}</td>
           <td style="text-align:center">${badge}</td>
-          <td style="font-size:13px;color:${r.estado==='rechazado'?'#B42318':'#888'}">${r.motivoTexto || '—'}</td>
+          <td style="font-size:13px;color:${r.estado==='rechazado'?'#B42318':'#888'}">${r.doble ? '<strong>Pagó también por otro medio</strong>' : r.motivoTexto || '—'}</td>
           <td><button onclick="debEliminarFila(${idxReal})" title="Eliminar fila" style="background:none;border:none;cursor:pointer;color:#B42318;font-size:14px"><i class="ti ti-trash"></i></button></td>
         </tr>`;
       }).join('');
@@ -18363,18 +18407,6 @@ function mostrarPPError(msg){
     </div>
   </div>
 
-  <!-- PREVIEW de registros guardados -->
-  <div id="asist-preview-wrap" style="margin-bottom:20px;display:none">
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px">
-      <span style="font-size:14px;font-weight:600;color:#17211A" id="asist-preview-titulo">Registros — </span>
-      <div style="display:flex;gap:8px;align-items:center">
-        <select id="asist-preview-periodo" onchange="asistRenderPreview()" style="height:30px;border:1px solid #C5CFC7;border-radius:6px;padding:0 8px;font-size:13px;background:#fff">
-        </select>
-      </div>
-    </div>
-    <div id="asist-preview-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px"></div>
-  </div>
-
   <!-- Panel selector de alumno -->
   <div style="background:#fff;border:1px solid #DDE4DE;border-radius:10px;padding:16px;margin-bottom:16px">
     <div class="controls" id="asist-selector-grid">
@@ -18435,6 +18467,18 @@ function mostrarPPError(msg){
   </div>
 
   <!-- Lista de registros guardados -->
+  <!-- PREVIEW de registros guardados -->
+  <div id="asist-preview-wrap" style="margin-bottom:20px;display:none">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+      <span style="font-size:14px;font-weight:600;color:#17211A" id="asist-preview-titulo">Registros — </span>
+      <div style="display:flex;gap:8px;align-items:center">
+        <select id="asist-preview-periodo" onchange="asistRenderPreview()" style="height:30px;border:1px solid #C5CFC7;border-radius:6px;padding:0 8px;font-size:13px;background:#fff">
+        </select>
+      </div>
+    </div>
+    <div id="asist-preview-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px"></div>
+  </div>
+
   <div id="asist-lista-wrap" style="display:none;margin-top:20px">
     <div style="font-size:14px;font-weight:600;color:#17211A;margin-bottom:10px"><i class="ti ti-folder"></i>Registros guardados</div>
     <div id="asist-lista-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px"></div>
@@ -18610,6 +18654,8 @@ function mostrarPPError(msg){
 .rd-caja{border:1px solid #DDE4DE;border-radius:10px;margin-bottom:8px;font-size:14px}.rd-caja summary{cursor:pointer;padding:10px 14px;font-weight:600}.rd-caja summary b{color:#4A564E;font-weight:500;margin-left:4px}.rd-caja summary span{float:right;font-weight:600}.rd-caja>div{max-height:300px;overflow:auto;border-top:1px solid #EAEFEB}.rd-ama{border-color:#ecd28a}.rd-ama>summary{background:#fff8e6;border-radius:10px}
 .rd-fila{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid #EAEFEB;flex-wrap:wrap}.rd-fila:last-child{border-bottom:0}.rd-fila>span{flex:1;min-width:0}.rd-fila small{display:block;font-size:13px;color:#4A564E}.rd-fila b{white-space:nowrap}.rd-rev select{flex:1 1 100%;width:100%;max-width:100%;min-width:0;height:36px;border:1px solid #C5CFC7;border-radius:8px;padding:0 8px;font:inherit;font-size:14px}#rd-ok:disabled{opacity:.45}
 @media(max-width:480px){.rd-total b{min-width:0}.rd-total{padding:4px 10px}.rd-fila{padding:8px 10px}}
+.copia-ult{font-size:14px;color:#4A564E;margin:12px 0 0}.copia-ult.vieja{color:#8a5a00;font-weight:600}.prov-anio{display:block;font-size:13px;color:#4A564E;margin-top:4px}
+@media(max-width:700px){.controls>input{flex:0 0 auto!important}#cob-stats .stat-value{font-size:16px;letter-spacing:-.02em;overflow:visible;text-overflow:clip}.stats-row-secondary{flex-wrap:wrap!important;overflow:visible!important}}
 .dni-rev{border:1px solid #DDE4DE;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:14px;max-height:180px;overflow:auto}.dni-rev label{display:flex;align-items:center;gap:8px;margin-top:8px}.dni-rev small{color:#4A564E}
 #dni-ok:disabled{opacity:.45}
 .bk-dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 12px}
@@ -20101,7 +20147,7 @@ function anioSnapshot(){
   return {
     id: Date.now(),
     label: mes || new Date().getFullYear().toString(),
-    fechaGuardado: new Date().toLocaleString('es-AR'),
+    fechaGuardado: ahoraTexto(),
     alumnos: JSON.parse(JSON.stringify(alumnos)),
     mes,
     cajaMovimientos: JSON.parse(JSON.stringify(cajaMovimientos)),
@@ -22818,7 +22864,7 @@ function bonosPrint(){
       ieSetStatus('impexp-export-status', 'Generando archivo…', false);
       const fecha = new Date().toISOString().slice(0,10);
       descargarArchivo(`iscm-backup-${fecha}.json`, JSON.stringify(paquete, null, 2), 'application/json');
-      ieSetStatus('impexp-export-status', 'Listo: se descargó el archivo de backup.', false);
+      ieSetStatus('impexp-export-status', 'Listo: se descargó el archivo de backup.', false); copiaAnotar();
     }catch(e){
       console.error('impExpExportar error', e);
       ieSetStatus('impexp-export-status', 'Ocurrió un error al exportar. Revisá la consola.', true);
