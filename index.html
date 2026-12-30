@@ -4614,7 +4614,8 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
     <h2><i class="ti ti-building-bank"></i> Importar CBUs desde lista de alumnos</h2>
     <div class="info-box" style="margin-bottom:12px">
       Pegá o subí el listado de alumnos con CBU. Cada línea debe tener: <strong>Apellido Nombre&nbsp;&nbsp;&nbsp;CBU</strong> (separados por tab o dos tabs).<br>
-      El sistema buscará cada alumno por nombre y asignará el CBU automáticamente. Podés revisar y confirmar antes de guardar.
+      El sistema buscará cada alumno por nombre y asignará el CBU automáticamente. Podés revisar y confirmar antes de guardar.<br>
+      Si viene de 22 números, le agrega los ceros que pide el Galicia (26).
     </div>
 
     <!-- Tabs: Pegar texto | Subir archivo -->
@@ -4642,9 +4643,9 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
            ondrop="cbuHandleDrop(event)">
         <div style="font-size:28px;margin-bottom:6px"><i class="ti ti-file-text" style="margin:0"></i></div>
         <div style="font-size:14px;font-weight:600;color:#4A564E">Arrastrá o hacé clic para elegir el archivo</div>
-        <div style="font-size:12px;color:#5B675F;margin-top:4px" id="cbu-file-name">Soporta .txt y .csv</div>
+        <div style="font-size:12px;color:#5B675F;margin-top:4px" id="cbu-file-name">Excel, .txt o .csv</div>
       </div>
-      <input type="file" id="cbu-file-input" accept=".txt,.csv" style="display:none" onchange="cbuHandleFile(this.files[0])">
+      <input type="file" id="cbu-file-input" accept=".xlsx,.xls,.txt,.csv" style="display:none" onchange="cbuHandleFile(this.files[0])">
     </div>
 
     <!-- Status -->
@@ -4687,7 +4688,7 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
   <div class="modal">
     <h2 id="modal-title">Editar alumno</h2>
     <div class="field"><label>Nombre completo</label><input id="ed-nombre"></div>
-    <div class="field"><label for="ed-cbu" class="con-copiar"><span>CBU (para débito automático)</span><button type="button" onclick="copiarDato('ed-cbu','CBU')"><i class="ti ti-copy"></i>Copiar</button></label><input id="ed-cbu" placeholder="26 dígitos" maxlength="26" style="font-family:monospace;letter-spacing:.05em"></div>
+    <div class="field"><label for="ed-cbu" class="con-copiar"><span>CBU (para débito automático)</span><button type="button" onclick="copiarDato('ed-cbu','CBU')"><i class="ti ti-copy"></i>Copiar</button></label><input id="ed-cbu" placeholder="22 o 26 números" maxlength="32" inputmode="numeric" style="font-family:monospace;letter-spacing:.05em"></div>
     <div class="field"><label for="ed-dni">DNI (opcional, para vincular los débitos del banco)</label><input id="ed-dni" inputmode="numeric" maxlength="13" placeholder="Sin puntos"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <div class="field"><label for="ed-tel" class="con-copiar"><span>Teléfono / WhatsApp</span><button type="button" onclick="copiarDato('ed-tel','teléfono')"><i class="ti ti-copy"></i>Copiar</button></label><input id="ed-tel" placeholder="Ej: 2324508618" type="tel"></div>
@@ -7148,7 +7149,17 @@ function pagosStatus(tipo, msg){
 // ── FIN IMPORTAR PAGOS ────────────────────────────────────────
 
 // ── IMPORTAR CBUs ──────────────────────────────────────────────
-let cbuResultados = [];
+let cbuResultados = [], cbuMalos = [];
+// Devuelve el CBU/CVU como lo pide el Galicia (26 números) o '' si está mal.
+// 26 = 0 + los primeros 8 + 000 + los últimos 14. Acepta también el de 22 y el de 26 que perdió el primer 0.
+// Los dígitos de control del propio CBU avisan si hay un número mal copiado.
+function cbuGalicia(v){
+  let d = String(v==null?'':v).replace(/[\s.\-]/g,''); if(!/^\d+$/.test(d)) return '';
+  if(d.length===22) d = '0'+d.slice(0,8)+'000'+d.slice(8); else if(d.length===25) d = '0'+d;
+  if(!/^0\d{8}000\d{14}$/.test(d)) return '';
+  const ok = (t,p)=>{ let n = 0; for(let i=0;i<t.length-1;i++) n += Number(t[i])*p[i%4]; return (10-n%10)%10===Number(t[t.length-1]); };
+  return ok(d.slice(1,9),[7,1,3,9]) && ok(d.slice(12),[3,9,7,1]) ? d : '';
+}
 
 function abrirImportCBUs(){
   cbuReset();
@@ -7175,6 +7186,7 @@ function cbuHandleDrop(e){
 function cbuHandleFile(file){
   if(!file) return;
   document.getElementById('cbu-file-name').textContent = file.name;
+  if(/\.xlsx?$/i.test(file.name)){ impLeerArchivo(file, filas=>cbuAnalizarTexto(limpiarTexto(filas.map(f=>f.map(c=>String(c??'')).join('\t')).join('\n'))), m=>cbuSetStatus('err',m)); return; }
   const reader = new FileReader();
   reader.onload = ev => cbuAnalizarTexto(limpiarTexto(ev.target.result));
   reader.readAsText(file, 'utf-8');
@@ -7190,44 +7202,19 @@ function cbuAnalizarTexto(textoOverride){
     return;
   }
 
-  // ── Paso 1: parsear el TXT y armar un mapa nombre→CBU ──────────
-  const lineas = texto.split(/\r?\n/);
-  // Map normalizado para búsqueda rápida por nombre
-  const mapNombreCBU = new Map();  // clave: nombre normalizado → {nombreOriginal, cbu}
-
-  lineas.forEach(linea => {
-    const limpia = linea.trim();
-    if(!limpia) return;
-
-    const partes = limpia.split(/\t+|;/);
-    let nombre = '', cbu = '';
-
-    if(partes.length >= 2){
-      const cbuIdx = partes.findIndex(p => /^\d{20,26}$/.test(p.trim()));
-      if(cbuIdx >= 0){
-        cbu = partes[cbuIdx].trim();
-        nombre = partes.filter((_,i)=>i!==cbuIdx).join(' ').trim();
-      } else {
-        const ultimo = partes[partes.length-1].trim();
-        if(/^\d{18,26}$/.test(ultimo)){
-          cbu = ultimo;
-          nombre = partes.slice(0,-1).join(' ').trim();
-        }
-      }
-    }
-
-    if(!cbu){
-      const m = limpia.match(/(\d{20,26})/);
-      if(m){
-        cbu = m[1];
-        nombre = limpia.replace(cbu,'').replace(/\s+/g,' ').trim();
-      }
-    }
-
-    nombre = nombre.replace(/\t/g,' ').replace(/\s+/g,' ').trim();
-    if(nombre && cbu){
-      mapNombreCBU.set(normalizar(nombre), {nombreOriginal: nombre, cbu});
-    }
+  // ── Paso 1: leer cada línea y armar un mapa nombre→CBU ──────────
+  const mapNombreCBU = new Map(), enApp = new Set(alumnos.map(a=>normalizar(a.nombre)));  // nombre normalizado → {nombreOriginal, cbu}
+  cbuMalos = [];
+  texto.split(/\r?\n/).forEach(linea => {
+    let partes = linea.split(/\t+|;/).map(p=>p.replace(/\s+/g,' ').trim()).filter(Boolean);
+    let k = partes.findIndex(p=>/^[\d\s.\-]+$/.test(p) && p.replace(/\D/g,'').length>=15), crudo = '';
+    if(k>=0){ crudo = partes[k]; partes.splice(k,1); }
+    else { const m = linea.match(/(?<!\d)\d{15,}(?!\d)/); if(!m) return; crudo = m[0]; partes = partes.map(p=>p.replace(crudo,' ').replace(/\s+/g,' ').trim()).filter(Boolean); }
+    if(!partes.length) return;
+    // el nombre puede estar en una celda o en dos (apellido y nombre)
+    const nombre = [partes[0], partes.slice(0,2).join(' '), partes.join(' ')].find(n=>enApp.has(normalizar(n))) || partes[0], cbu = cbuGalicia(crudo);
+    if(!cbu){ if(enApp.has(normalizar(nombre))) cbuMalos.push(nombre+' ('+crudo.replace(/\D/g,'').length+' números)'); return; }
+    mapNombreCBU.set(normalizar(nombre), {nombreOriginal: nombre, cbu});
   });
 
   if(!mapNombreCBU.size){
@@ -7308,7 +7295,7 @@ function cbuMostrarPreview(){
   document.getElementById('btn-confirmar-cbus').style.display = conAccion > 0 ? '' : 'none';
 
   cbuSetStatus('info',
-    `Alumnos del sistema encontrados en la lista: ${cbuResultados.length} — ${cuenta.asignar} a asignar, ${cuenta.actualizar} a actualizar, ${cuenta['ya-tiene']} ya tienen ese CBU.`
+    `Alumnos del sistema encontrados en la lista: ${cbuResultados.length} — ${cuenta.asignar} a asignar, ${cuenta.actualizar} a actualizar, ${cuenta['ya-tiene']} ya tienen ese CBU.${cbuMalos.length?' No se cargan porque el número está mal: '+cbuMalos.join(', ')+'.':''}`
   );
 }
 
@@ -7343,7 +7330,7 @@ function cbuReset(){
   cbuResultados = [];
   const ta = document.getElementById('cbu-textarea');
   if(ta) ta.value = '';
-  document.getElementById('cbu-file-name').textContent = 'Soporta .txt y .csv';
+  document.getElementById('cbu-file-name').textContent = 'Excel, .txt o .csv';
   const status = document.getElementById('cbu-status');
   if(status) status.style.display='none';
   const preview = document.getElementById('cbu-preview-wrap');
@@ -8641,6 +8628,8 @@ function saveAlumno(){
     deuda:parseFloat(document.getElementById('ed-deuda').value)||0,
     observaciones:document.getElementById('ed-obs').value
   };
+  { const previo = editingId!==-1 ? (alumnos.find(x=>x.id===editingId)||{}).cbu||'' : '';
+    if(data.cbu && data.cbu!==previo){ const c = cbuGalicia(data.cbu); if(!c){ showToast('Ese CBU no es válido. Revisá que tenga 22 o 26 números y esté bien copiado.','error',6000); return; } data.cbu = c; } }
   { const d = soloDni(document.getElementById('ed-dni').value);
     if(d && !/^\d{7,8}$/.test(d)){ showToast('El DNI tiene que tener 7 u 8 números','error'); return; }
     if(d) data.dni = d; else if(editingId!==-1){ const pv = alumnos.find(x=>x.id===editingId); if(pv) delete pv.dni; } }
