@@ -531,12 +531,12 @@ img, svg{max-width:100%}
     runTransaction, getDocsFromServer, getCountFromServer
   } from "https://www.gstatic.com/firebasejs/11.8.1/firebase-firestore.js";
   import {
-    getAuth, onAuthStateChanged, setPersistence, browserSessionPersistence,
+    getAuth, onAuthStateChanged, setPersistence, browserSessionPersistence, browserLocalPersistence,
+    inMemoryPersistence, createUserWithEmailAndPassword, deleteUser,
     signInWithEmailAndPassword, signOut, updatePassword,
     multiFactor, TotpMultiFactorGenerator, getMultiFactorResolver
   } from "https://www.gstatic.com/firebasejs/11.8.1/firebase-auth.js";
   import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/11.8.1/firebase-app-check.js";
-  import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.8.1/firebase-functions.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyBlIIrv5ZxqEUNzJjv7AsjJHPNKlBRkLUo",
@@ -559,9 +559,9 @@ img, svg{max-width:100%}
   // Sin esto, en redes restrictivas las escrituras pueden quedar colgadas sin dar error.
   const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
   const auth = getAuth(app);
-  const functions = getFunctions(app);
 
-  setPersistence(auth, browserSessionPersistence).catch(e => console.warn("setPersistence error", e));
+  // En un dispositivo de confianza la sesión se conserva (la app igual pide la contraseña)
+  setPersistence(auth, window.dispLeer && window.dispLeer() ? browserLocalPersistence : browserSessionPersistence).catch(e => console.warn("setPersistence error", e));
 
   // ══════════════════════════════════════════════════════════════════════
   // ── AUDITORÍA DE CAMBIOS ─────────────────────────────────────────────────
@@ -1049,6 +1049,22 @@ img, svg{max-width:100%}
 
   let _mfaResolverPendiente = null;
 
+  // Segunda conexión, solo en memoria: sirve para crear usuarios o comprobar una contraseña
+  // sin tocar la sesión de quien está usando la app.
+  let _authAux = null;
+  async function authAuxiliar() {
+    if (!_authAux) {
+      const app2 = initializeApp(firebaseConfig, 'auxiliar');
+      try {
+        initializeAppCheck(app2, { provider: new ReCaptchaV3Provider("6LdQHJQtAAAAADIoR1mf3dT_SiyX6x0-IDqPU3U2"), isTokenAutoRefreshEnabled: false });
+      } catch (e) { console.warn('App Check auxiliar', e); }
+      const a = getAuth(app2);
+      await setPersistence(a, inMemoryPersistence);
+      _authAux = a;
+    }
+    return _authAux;
+  }
+
   // ── API de autenticación real, expuesta al resto del script (no-module) ──
   window._auth = {
     signIn: async (usuario, pass) => {
@@ -1074,6 +1090,17 @@ img, svg{max-width:100%}
       return result;
     },
     signOut: () => signOut(auth),
+    usuarioActual: () => auth.currentUser,
+    conservarSesion: si => setPersistence(auth, si ? browserLocalPersistence : browserSessionPersistence),
+    // Comprueba la contraseña de la sesión abierta. Firebase solo pide el segundo factor
+    // cuando la contraseña es correcta, así que esa respuesta también cuenta como correcta.
+    comprobarPassword: async pass => {
+      const a = await authAuxiliar();
+      try { await signInWithEmailAndPassword(a, auth.currentUser.email, pass); }
+      catch (e) { if (e.code === 'auth/multi-factor-auth-required') return true; throw e; }
+      await signOut(a).catch(() => {});
+      return true;
+    },
     cambiarMiPassword: (nueva) => {
       if (!auth.currentUser) return Promise.reject(new Error("No hay sesión activa."));
       return updatePassword(auth.currentUser, nueva);
@@ -1107,24 +1134,38 @@ img, svg{max-width:100%}
   };
   window.dispatchEvent(new Event('authReady'));
 
-  // ── Cloud Functions (gestión de usuarios) ────────────────────────────────
-  const cf = name => {
-    const fn = httpsCallable(functions, name);
-    return async (data) => {
-      const r = await fn(data);
-      return r.data;
-    };
+  // ── Gestión de usuarios (sin Cloud Functions, que requieren plan pago) ───
+  // Cada usuario tiene una ficha en /usuarios/{uid} con su nombre, rol y estado; las reglas de
+  // Firestore leen el rol de ahí. Solo el superadministrador puede crearlas o cambiarlas.
+  const _usuErr = e => {
+    if (e && e.code === 'permission-denied') return new Error('Firebase no lo permitió. Revisá que estén publicadas las reglas nuevas.');
+    if (e && e.code === 'auth/email-already-in-use') return new Error('Ese usuario ya existe o existió. Elegí otro nombre, o borrá la cuenta vieja con admin-iscm.py.');
+    if (e && (e.code === 'auth/weak-password' || e.code === 'auth/password-does-not-meet-requirements')) return new Error('La contraseña es demasiado débil.');
+    if (e && e.code === 'auth/network-request-failed') return new Error('Sin conexión. Probá de nuevo.');
+    return e;
   };
+  const _ficha = (uid, datos) => setDoc(doc(db, "usuarios", uid), datos, { merge: true }).catch(e => { throw _usuErr(e); });
   window._cf = {
-    crearUsuario: cf("crearUsuario"),
-    cambiarRolUsuario: cf("cambiarRolUsuario"),
-    activarDesactivarUsuario: cf("activarDesactivarUsuario"),
-    resetearPassword: cf("resetearPassword"),
-    eliminarUsuario: cf("eliminarUsuario"),
-    listarUsuarios: cf("listarUsuarios"),
-    actualizarMiNombre: cf("actualizarMiNombre"),
-    cambiarMiUsuario: cf("cambiarMiUsuario"),
-    confirmarPasswordCambiada: cf("confirmarPasswordCambiada")
+    listarUsuarios: async () => {
+      const snap = await getDocs(collection(db, "usuarios"));
+      return { usuarios: snap.docs.map(d => ({ ...d.data(), uid: d.id })) };
+    },
+    crearUsuario: async ({ usuario, password, nombre, rol }) => {
+      if (!/^[a-z0-9._-]{2,40}$/.test(usuario)) throw new Error('El usuario solo puede tener letras sin acento, números, punto o guion.');
+      const a = await authAuxiliar();
+      let cred;
+      try { cred = await createUserWithEmailAndPassword(a, `${usuario}@${DOMINIO_EMAIL_USUARIOS}`, password); }
+      catch (e) { throw _usuErr(e); }
+      try { await _ficha(cred.user.uid, { usuario, nombre, rol, activo: true, debeCambiarPass: true }); }
+      catch (e) { await deleteUser(cred.user).catch(() => {}); throw e; } // sin ficha no sirve: no dejarlo a medias
+      finally { await signOut(a).catch(() => {}); }
+      return { uid: cred.user.uid };
+    },
+    cambiarRolUsuario: ({ uid, rol }) => _ficha(uid, { rol }),
+    activarDesactivarUsuario: ({ uid, activo }) => _ficha(uid, { activo }),
+    eliminarUsuario: ({ uid }) => deleteDoc(doc(db, "usuarios", uid)).catch(e => { throw _usuErr(e); }),
+    actualizarMiNombre: ({ nombre }) => _ficha(auth.currentUser.uid, { nombre }),
+    confirmarPasswordCambiada: () => _ficha(auth.currentUser.uid, { debeCambiarPass: false })
   };
 
   async function fbGetPerfil(uid) {
@@ -1139,6 +1180,17 @@ img, svg{max-width:100%}
   onAuthStateChanged(auth, user => {
     if (!user) return; // esperar a que haya una sesión real (login o restaurada)
     if (window._fbReady) return; // evitar reconfigurar si el callback se dispara de nuevo
+    iniciarDatos(user);
+  });
+
+  function iniciarDatos(user) {
+    if (window._fbReady) return;
+    // Dispositivo de confianza sin desbloquear: no se lee nada hasta que ponga la contraseña
+    if (window.dispBloqueado && window.dispBloqueado(user)) {
+      window.addEventListener('iscmDesbloqueo', () => iniciarDatos(auth.currentUser), { once: true });
+      return;
+    }
+    if (!user) return;
 
     // ── COLA DE ESCRITURA CONFIABLE ─────────────────────────────────────
     // - Una escritura por clave a la vez; si se piden varias, gana la última (es el estado completo).
@@ -1543,7 +1595,7 @@ img, svg{max-width:100%}
     // Backup automático: si hoy todavía no se hizo, se genera solo.
     // Se dispara una vez por sesión (ver guarda window._fbReady más arriba).
     bkEjecutarSiCorresponde();
-  });
+  }
 </script>
 
 <!-- ════════ ESTILOS: BONOS DE PROFESORES ════════ -->
@@ -17702,11 +17754,16 @@ function mostrarPPError(msg){
       </div>
     </div>
     <div id="login-err"></div>
-    <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:#666;margin:2px 0 4px;cursor:pointer;user-select:none">
+    <label id="login-recordar-fila" style="display:flex;align-items:center;gap:7px;font-size:12px;color:#666;margin:2px 0 4px;cursor:pointer;user-select:none">
       <input type="checkbox" id="login-recordar" style="width:14px;height:14px;cursor:pointer;margin:0">
-      Recordarme en este dispositivo
+      Recordar mi usuario
+    </label>
+    <label id="login-confiar-fila" style="display:flex;align-items:center;gap:7px;font-size:12px;color:#666;margin:2px 0 4px;cursor:pointer;user-select:none;text-align:left" title="Usalo solo en tu computadora, nunca en una compartida">
+      <input type="checkbox" id="login-confiar" style="width:14px;height:14px;cursor:pointer;margin:0;flex:none">
+      Confiar en este dispositivo: no pedir el código por 30 días
     </label>
     <button type="submit" id="login-btn">Ingresar</button>
+    <button type="button" id="login-otro" onclick="dispSalirDelTodo('')" style="display:none;background:none;border:none;color:#666;font-size:12px;text-decoration:underline;cursor:pointer;margin-top:10px">Entrar con otro usuario</button>
     </form>
   </div>
 </div>
@@ -17727,20 +17784,13 @@ function mostrarPPError(msg){
     <div id="cpane-cuenta">
     <div id="mi-cuenta-info" style="font-size:13px;color:#555;margin-bottom:16px;padding:10px 12px;background:#f8f8f4;border-radius:7px"></div>
 
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
       <!-- Cambiar nombre -->
       <div>
         <div style="font-size:12px;font-weight:700;color:#555;text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px">Cambiar nombre</div>
         <div class="field"><label>Nuevo nombre</label><input type="text" id="mc-nuevo-nombre" placeholder="ej: María López" autocomplete="off"></div>
         <div id="mc-nombre-err" style="color:#c0392b;font-size:12px;margin-bottom:8px"></div>
         <button class="btn primary" style="width:100%" onclick="guardarMiNombre()">Guardar nombre</button>
-      </div>
-      <!-- Cambiar usuario -->
-      <div>
-        <div style="font-size:12px;font-weight:700;color:#555;text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px">Cambiar usuario</div>
-        <div class="field"><label>Nuevo usuario</label><input type="text" id="mc-nuevo-user" placeholder="ej: maria" autocomplete="off"></div>
-        <div id="mc-user-err" style="color:#c0392b;font-size:12px;margin-bottom:8px"></div>
-        <button class="btn primary" style="width:100%" onclick="guardarMiUsuario()">Guardar usuario</button>
       </div>
       <!-- Cambiar contraseña -->
       <div>
@@ -17766,6 +17816,8 @@ function mostrarPPError(msg){
 
       <button class="btn" id="mfa-btn-activar" onclick="mfaIniciarActivacion()">Activar verificación en dos pasos</button>
       <button class="btn danger" id="mfa-btn-desactivar" style="display:none" onclick="mfaDesactivar()">Desactivar verificación en dos pasos</button>
+      <div id="disp-estado" style="display:none;font-size:13px;color:#555;margin-top:12px">Este dispositivo es de confianza hasta el <strong id="disp-hasta"></strong>: pide solo la contraseña.
+        <button class="btn sm" style="margin-left:6px" onclick="dispDejarDeConfiar()">Dejar de confiar</button></div>
     </div>
 
     </div>
@@ -17860,6 +17912,64 @@ function loginKeyInput(el){
 let sesionActual = null; // {uid, user, nombre, rol}
 let _loginDone = false;
 
+// ── Dispositivo de confianza ─────────────────────────────────────────────
+// Tras poner contraseña y código, este navegador puede quedar como de confianza por 30 días:
+// en ese lapso pide solo la contraseña. Vale para un único usuario.
+const DISP_KEY = 'iscm_dispositivo', DISP_DIAS = 30;
+let _ingresando = false;   // login completo en curso (contraseña + código)
+let _huboSalida = false;   // se cerró la sesión en esta misma página
+window.dispLeer = function(){
+  try{ const d = JSON.parse(localStorage.getItem(DISP_KEY)||'null'); return d && d.uid && Number(d.hasta) ? d : null; }catch(e){ return null; }
+};
+function dispOlvidar(){ try{ localStorage.removeItem(DISP_KEY); }catch(e){} }
+function dispVencido(d){ return Date.now() > d.hasta || d.hasta > Date.now() + (DISP_DIAS+1)*864e5; }
+function dispPestaniaActiva(){ // esta pestaña ya puso la contraseña hace menos de 30 minutos
+  const ts = Number(sessionStorage.getItem('iscm_actividad_ts')||0);
+  return ts > 0 && (Date.now() - ts) <= INACTIVIDAD_MS;
+}
+window.dispBloqueado = function(user){
+  const d = window.dispLeer();
+  if(!user || !d || _ingresando) return false;
+  return d.uid !== user.uid || dispVencido(d) || !dispPestaniaActiva();
+};
+function loginMostrar(msg){
+  const ls = document.getElementById('login-screen'), u = window._auth && window._auth.usuarioActual(), d = window.dispLeer();
+  const soloClave = !!(u && d && d.uid === u.uid && !dispVencido(d));
+  ls.style.display = 'flex'; ls.style.opacity = '1';
+  document.body.style.overflow = 'hidden';
+  document.getElementById('login-err').textContent = msg || '';
+  document.getElementById('login-pass').value = '';
+  const inp = document.getElementById('login-user');
+  inp.value = soloClave ? (u.email||'').split('@')[0] : inp.value;
+  inp.readOnly = soloClave;
+  document.getElementById('login-confiar-fila').style.display = soloClave ? 'none' : 'flex';
+  document.getElementById('login-recordar-fila').style.display = soloClave ? 'none' : 'flex';
+  document.getElementById('login-otro').style.display = soloClave ? '' : 'none';
+  if(soloClave) setTimeout(()=>document.getElementById('login-pass').focus(), 50);
+}
+// Sale del todo: la próxima vez pide contraseña y código
+async function dispSalirDelTodo(msg){
+  dispOlvidar();
+  _huboSalida = true;
+  sessionStorage.removeItem('iscm_actividad_ts');
+  await window._auth.signOut().catch(()=>{});
+  document.getElementById('login-user').value = '';
+  loginMostrar(msg);
+}
+function dispRenderEstado(){
+  const d = window.dispLeer(), el = document.getElementById('disp-estado');
+  if(!el) return;
+  const si = d && sesionActual && d.uid === sesionActual.uid && !dispVencido(d);
+  el.style.display = si ? '' : 'none';
+  if(si) document.getElementById('disp-hasta').textContent = new Date(d.hasta).toLocaleDateString('es-AR');
+}
+function dispDejarDeConfiar(){
+  dispOlvidar();
+  window._auth.conservarSesion(false).catch(()=>{});
+  dispRenderEstado();
+  showToast('La próxima vez que entres desde acá te va a pedir el código');
+}
+
 function loginTogglePass(){
   const inp = document.getElementById('login-pass');
   const eye = document.getElementById('login-pass-eye');
@@ -17886,16 +17996,44 @@ async function loginCheck(){
   errEl.textContent = '';
   if(!user||!pass){ errEl.textContent='Completá usuario y contraseña.'; return; }
 
-  try{
-    await window._auth.signIn(user, pass);
+  // Dispositivo de confianza con la sesión conservada: alcanza con comprobar la contraseña
+  const abierta = window._auth.usuarioActual(), disp = window.dispLeer();
+  if(abierta && disp && disp.uid === abierta.uid && !dispVencido(disp) && (abierta.email||'').split('@')[0] === user){
+    try{ await window._auth.comprobarPassword(pass); }
+    catch(e){
+      errEl.textContent = e.code === 'auth/too-many-requests' ? 'Demasiados intentos fallidos. Probá de nuevo en unos minutos.'
+        : e.code === 'auth/network-request-failed' ? 'Sin conexión. Probá de nuevo.'
+        : e.code === 'auth/user-disabled' ? 'Este usuario está desactivado. Contactá al administrador.' : 'Contraseña incorrecta.';
+      document.getElementById('login-pass').value = '';
+      return;
+    }
+    document.getElementById('login-pass').value = '';
+    sessionStorage.setItem('iscm_actividad_ts', String(Date.now()));
+    window.dispatchEvent(new Event('iscmDesbloqueo'));
+    await _iniciarSesionDesdeFirebase(abierta);
+    return;
+  }
+
+  const confiar = document.getElementById('login-confiar').checked;
+  const alEntrar = ()=>{
     loginGuardarRecordar(user);
+    const u = window._auth.usuarioActual();
+    if(confiar && u) try{ localStorage.setItem(DISP_KEY, JSON.stringify({uid:u.uid, hasta:Date.now()+DISP_DIAS*864e5})); }catch(e){}
+  };
+  dispOlvidar();
+  sessionStorage.removeItem('iscm_actividad_ts');
+  _ingresando = true;
+  try{
+    await window._auth.conservarSesion(confiar);
+    await window._auth.signIn(user, pass);
+    alEntrar();
   }catch(e){
     if(e.code === 'mfa-required'){
       const codigo = prompt('Este usuario tiene verificación en dos pasos activada.\n\nIngresá el código de 6 dígitos de tu app de verificación:');
       if(!codigo){ errEl.textContent = 'Verificación en dos pasos cancelada.'; return; }
       try{
         await window._auth.mfaCompletarLogin(codigo.trim());
-        loginGuardarRecordar(user);
+        alEntrar();
       }catch(e2){
         errEl.textContent = 'Código incorrecto o vencido. Volvé a intentar el login.';
       }
@@ -17907,6 +18045,9 @@ async function loginCheck(){
     errEl.textContent = msg;
     document.getElementById('login-pass').value = '';
     document.getElementById('login-pass').focus();
+  }finally{
+    if(window._auth.usuarioActual()) sessionStorage.setItem('iscm_actividad_ts', String(Date.now()));
+    _ingresando = false;
   }
 }
 
@@ -17958,40 +18099,33 @@ function resetearInactividad(){
   _inactividadTimer = setTimeout(cerrarSesionPorInactividad, INACTIVIDAD_MS);
 }
 
-function cerrarSesionPorInactividad(){
+function _salir(msg){
   flowClearContext();
   sessionStorage.removeItem('iscm_actividad_ts');
-  sesionActual = null;
-  _loginDone = false;
-  window._auth.signOut().catch(()=>{});
-  const ls = document.getElementById('login-screen');
-  ls.style.display = 'flex';
-  ls.style.opacity = '1';
-  document.body.style.overflow = 'hidden';
-  document.getElementById('login-err').textContent = 'Sesión cerrada por inactividad (30 min).';
-  document.getElementById('login-user').value = '';
-  document.getElementById('login-pass').value = '';
-}
-
-function cerrarSesion(){
-  if(!confirm('¿Cerrar sesión?')) return;
-  flowClearContext();
-  sessionStorage.removeItem('iscm_actividad_ts');
-  sesionActual = null;
-  _loginDone = false;
   clearTimeout(_inactividadTimer);
+  const d = window.dispLeer(), u = window._auth.usuarioActual();
+  const deConfianza = !!(d && u && d.uid === u.uid && !dispVencido(d));
+  sesionActual = null;
+  _loginDone = false;
+  document.querySelectorAll('.overlay.open').forEach(o=>o.classList.remove('open'));
+  if(deConfianza){ loginMostrar(msg); return; } // queda bloqueada: pide solo la contraseña
+  dispOlvidar();
+  _huboSalida = true;
   window._auth.signOut().catch(()=>{});
-  const ls = document.getElementById('login-screen');
-  ls.style.display = 'flex';
-  ls.style.opacity = '1';
-  document.body.style.overflow = 'hidden';
-  document.getElementById('login-err').textContent = '';
   document.getElementById('login-user').value = '';
-  document.getElementById('login-pass').value = '';
+  loginMostrar(msg);
 }
+function cerrarSesionPorInactividad(){ if(_loginDone) _salir('Sesión cerrada por inactividad (30 min).'); }
+function cerrarSesion(){ if(confirm('¿Cerrar sesión?')) _salir(''); }
 
 async function _iniciarSesionDesdeFirebase(user){
   if(_loginDone) return;
+  if(window.dispBloqueado(user)){
+    const d = window.dispLeer();
+    if(d.uid !== user.uid || dispVencido(d)){ await dispSalirDelTodo('Pasaron 30 días: ingresá con tu contraseña y el código.'); return; }
+    loginMostrar('');
+    return;
+  }
 
   const ts = Number(sessionStorage.getItem('iscm_actividad_ts')||0);
   if(ts && (Date.now() - ts) > INACTIVIDAD_MS){
@@ -18001,14 +18135,15 @@ async function _iniciarSesionDesdeFirebase(user){
     return;
   }
 
-  const rol = await window._auth.obtenerRol(true);
+  const perfil = await window._fbPerfil.get(user.uid);
+  // El rol sale del permiso interno de la cuenta o, en los usuarios creados desde la app, de su ficha
+  const rol = await window._auth.obtenerRol(true) || (perfil && perfil.rol) || null;
   if(!rol){
     await window._auth.signOut().catch(()=>{});
     document.getElementById('login-err').textContent = 'Tu usuario no tiene un rol asignado. Contactá al administrador.';
     return;
   }
 
-  const perfil = await window._fbPerfil.get(user.uid);
   if(perfil && perfil.activo === false){
     await window._auth.signOut().catch(()=>{});
     document.getElementById('login-err').textContent = 'Este usuario está desactivado. Contactá al administrador.';
@@ -18022,6 +18157,8 @@ async function _iniciarSesionDesdeFirebase(user){
     rol,
     _mustChange: !!(perfil && perfil.debeCambiarPass)
   };
+  // Si se había salido en esta misma página, se recarga: las conexiones en vivo se cortaron al salir
+  if(_huboSalida){ sessionStorage.setItem('iscm_actividad_ts', String(Date.now())); location.reload(); return; }
   loginOk();
 }
 
@@ -18287,34 +18424,36 @@ async function renderUsuarios(){
     lista = r.usuarios || [];
     _usuariosCache = lista;
   }catch(e){
-    if(!_usuariosCache) el.innerHTML = '<div style="color:#c0392b;font-size:13px;text-align:center;padding:12px">No se pudo cargar la lista de usuarios.</div>';
+    if(!_usuariosCache) el.innerHTML = '<div style="color:#c0392b;font-size:13px;text-align:center;padding:12px">No se pudo cargar la lista de usuarios. Revisá la conexión y volvé a abrir esta ventana.</div>';
     return;
   }
   _pintarUsuarios(el, lista);
 }
 
 function _pintarUsuarios(el, lista){
-  // No mostrar superadmins en la lista
-  const otros = lista.filter(u => u.rol !== 'superadmin');
-  if(!otros.length){
-    el.innerHTML = '<div style="color:#aaa;font-size:13px;text-align:center;padding:12px">No hay usuarios creados todavía.</div>';
-    return;
-  }
-  const rolLabel = r => r==='superadmin'?'Superadministrador':r==='admin'?'Administrador':'Lector - solo lectura';
+  const yo = sesionActual && sesionActual.uid;
+  const otros = [...lista].filter(u=>u.uid!==yo).sort((a,b)=>String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
+  const mio = lista.find(u=>u.uid===yo) || {};
+  const rolLabel = r => r==='superadmin'?'Superadministrador':r==='admin'?'Administrador':r==='lector'?'Lector - solo lectura':'Sin rol asignado';
   const rolIcon  = r => r==='superadmin'?'<i class="ti ti-star" style="margin:0"></i>':r==='admin'?'<i class="ti ti-tool" style="margin:0"></i>':'<i class="ti ti-eye" style="margin:0"></i>';
-  const esc = s => String(s||'').replace(/'/g,"\\'");
-  el.innerHTML = `<div style="font-size:12px;font-weight:700;color:#555;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Usuarios existentes</div>` +
+  const filaMia = sesionActual ? `
+    <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;background:#eef6f0;border-radius:7px;margin-bottom:6px">
+      <span style="font-size:16px">${rolIcon(sesionActual.rol)}</span>
+      <div style="flex:1"><div style="font-size:13px;font-weight:600">${miniEsc(mio.nombre||sesionActual.nombre)} <span style="color:#888;font-weight:400">(${miniEsc(sesionActual.user)})</span></div>
+      <div style="font-size:11px;color:#888">${rolLabel(sesionActual.rol)} · Tu usuario</div></div>
+    </div>` : '';
+  el.innerHTML = `<div style="font-size:12px;font-weight:700;color:#555;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Usuarios existentes</div>` + filaMia +
   otros.map(u=>`
     <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;background:#f8f8f4;border-radius:7px;margin-bottom:6px">
       <span style="font-size:16px">${rolIcon(u.rol)}</span>
       <div style="flex:1">
-        <div style="font-size:13px;font-weight:600">${u.nombre} <span style="color:#888;font-weight:400">(${u.usuario})</span></div>
+        <div style="font-size:13px;font-weight:600">${miniEsc(u.nombre||'—')} <span style="color:#888;font-weight:400">(${miniEsc(u.usuario||'')})</span></div>
         <div style="font-size:11px;color:#888">${rolLabel(u.rol)}${u.activo===false?' · <span style="color:#c0392b">Desactivado</span>':''}</div>
       </div>
       <button class="btn sm" onclick="usuarioToggle('${u.uid}', ${u.activo!==false})" style="font-size:11px">${u.activo===false?'<i class="ti ti-check"></i>Activar':'<i class="ti ti-x"></i>Desactivar'}</button>
-      <button class="btn sm" onclick="usuarioCambiarRol('${u.uid}','${u.rol}')" id="rol-btn-${u.uid}" style="font-size:11px;background:#2980b9;color:#fff;border:none" title="Cambiar rol">Rol</button>
-      <button class="btn sm warn" onclick="usuarioResetPass('${u.uid}','${esc(u.nombre)}')" style="font-size:11px" title="Reiniciar contraseña"><i class="ti ti-key" style="margin-right:0"></i></button>
-      <button class="btn sm danger" onclick="usuarioEliminar('${u.uid}','${esc(u.usuario)}')" style="font-size:11px"><i class="ti ti-trash"></i></button>
+      <button class="btn sm" onclick="usuarioCambiarRol('${u.uid}')" id="rol-btn-${u.uid}" style="font-size:11px;background:#2980b9;color:#fff;border:none" title="Cambiar rol">Rol</button>
+      <button class="btn sm warn" onclick="usuarioResetPass('${u.uid}')" style="font-size:11px" title="Reiniciar contraseña"><i class="ti ti-key" style="margin-right:0"></i></button>
+      <button class="btn sm danger" onclick="usuarioEliminar('${u.uid}')" style="font-size:11px"><i class="ti ti-trash"></i></button>
     </div>`).join('');
 }
 
@@ -18349,20 +18488,13 @@ async function usuarioToggle(uid, activoActual){
   showToast(`Usuario ${!activoActual?'activado':'desactivado'}`);
 }
 
-async function usuarioResetPass(uid, nombre){
-  if(!confirm(`¿Reiniciar la contraseña de ${nombre}?\n\nSe va a generar una contraseña temporal aleatoria. Al ingresar, se le va a pedir que la cambie.`)) return;
-  let tempPass;
-  try{
-    const r = await window._cf.resetearPassword({uid});
-    tempPass = r.tempPass;
-  }catch(e){
-    showToast(e.message || 'No se pudo reiniciar la contraseña', 'error'); return;
-  }
-  alert(`Contraseña temporal para ${nombre}:\n\n${tempPass}\n\nAnotala ahora: no se va a volver a mostrar.`);
-  showToast(`Contraseña de "${nombre}" reiniciada`);
+function usuarioResetPass(uid){
+  const u = (_usuariosCache||[]).find(x=>x.uid===uid) || {};
+  prompt('Por seguridad, la contraseña de otra persona se cambia desde Google Cloud Shell.\n\nCopiá este comando y pegalo ahí:', 'python3 admin-iscm.py clave '+(u.usuario||''));
 }
 
-async function usuarioCambiarRol(uid, rolActual){
+async function usuarioCambiarRol(uid){
+  const rolActual = ((_usuariosCache||[]).find(x=>x.uid===uid) || {}).rol;
   const labels = {admin:'Administrador', lector:'Lector', superadmin:'Superadmin'};
   const roles = ['admin','lector','superadmin'];
   const btn = document.getElementById(`rol-btn-${uid}`);
@@ -18392,8 +18524,9 @@ async function usuarioCambiarRol(uid, rolActual){
   sel.onblur = ()=>{ renderUsuarios(); };
 }
 
-async function usuarioEliminar(uid, user){
-  if(!confirm(`¿Eliminar el usuario "${user}"? Esta acción no se puede deshacer.`)) return;
+async function usuarioEliminar(uid){
+  const user = ((_usuariosCache||[]).find(x=>x.uid===uid) || {}).usuario || '';
+  if(!confirm(`¿Eliminar el usuario "${user}"?\n\nPierde el acceso en el momento. No se borra ningún dato de alumnos.`)) return;
   try{
     await window._cf.eliminarUsuario({uid});
   }catch(e){
@@ -18411,14 +18544,13 @@ function openMiCuenta(tab){
   document.getElementById('ctab-usuarios').style.display = _esSuper ? '' : 'none';
   const rolLabel = sesionActual.rol==='superadmin'?'Superadministrador':sesionActual.rol==='admin'?'Administrador':'Lector';
   document.getElementById('mi-cuenta-info').innerHTML =
-    `<strong>${sesionActual.nombre}</strong> <span style="color:#888">(${sesionActual.user})</span> · <span style="font-size:11px;color:#888">${rolLabel}</span>`;
+    `<strong>${miniEsc(sesionActual.nombre)}</strong> <span style="color:#888">(${sesionActual.user})</span> · <span style="font-size:11px;color:#888">${rolLabel}</span>`;
   document.getElementById('mc-nuevo-nombre').value = sesionActual.nombre || '';
-  document.getElementById('mc-nuevo-user').value = sesionActual.user;
   document.getElementById('mc-nueva').value='';
   document.getElementById('mc-err').textContent='';
-  document.getElementById('mc-user-err').textContent='';
   document.getElementById('mc-nombre-err').textContent='';
   mfaRenderEstado();
+  dispRenderEstado();
   document.getElementById('modal-mi-cuenta').classList.add('open');
   cuentaTab(tab==='usuarios' ? 'usuarios' : 'cuenta');
 }
@@ -18440,28 +18572,8 @@ async function guardarMiNombre(){
 
   const rolLabel = sesionActual.rol==='superadmin'?'Superadministrador':sesionActual.rol==='admin'?'Administrador':'Lector';
   document.getElementById('mi-cuenta-info').innerHTML =
-    `<strong>${nuevoNombre}</strong> <span style="color:#888">(${sesionActual.user})</span> · <span style="font-size:11px;color:#888">${rolLabel}</span>`;
+    `<strong>${miniEsc(nuevoNombre)}</strong> <span style="color:#888">(${sesionActual.user})</span> · <span style="font-size:11px;color:#888">${rolLabel}</span>`;
   showToast('Nombre actualizado a "'+nuevoNombre+'"');
-}
-
-async function guardarMiUsuario(){
-  const nuevoUser = (document.getElementById('mc-nuevo-user').value||'').trim().toLowerCase();
-  const errEl = document.getElementById('mc-user-err');
-  errEl.textContent = '';
-  if(!nuevoUser){ errEl.textContent='Ingresá un nombre de usuario.'; return; }
-  if(nuevoUser === sesionActual.user){ errEl.textContent='Es el mismo usuario actual.'; return; }
-
-  try{
-    await window._cf.cambiarMiUsuario({usuario: nuevoUser});
-  }catch(e){
-    errEl.textContent = e.message || 'No se pudo actualizar el usuario.';
-    return;
-  }
-  sesionActual.user = nuevoUser;
-  const rolLabel = sesionActual.rol==='superadmin'?'Superadministrador':sesionActual.rol==='admin'?'Administrador':'Lector';
-  document.getElementById('mi-cuenta-info').innerHTML =
-    `<strong>${sesionActual.nombre}</strong> <span style="color:#888">(${nuevoUser})</span> · <span style="font-size:11px;color:#888">${rolLabel}</span>`;
-  showToast('Usuario actualizado a "'+nuevoUser+'". La próxima vez, iniciá sesión con ese usuario.');
 }
 
 async function guardarMiCuenta(){
