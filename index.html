@@ -13424,8 +13424,10 @@ let provMostrarOcultos = false;
 // actual de la nube (ver window._fbLista en el módulo de Firebase). "provBase" es lo
 // último que se sabe que está en la nube: la diferencia contra la lista en pantalla
 // son los cambios propios que faltan subir.
-const PROV_BASE_KEY = 'iscm_proveedores_v1__base';
-const PROV_HIDDEN_BASE_KEY = 'iscm_prov_hidden_v1__base';
+// En la PC se guarda solo lo que falta subir. Antes se guardaba aparte la lista entera de "lo último que hay en la
+// nube": si quedaba despareja con la lista (otra pestaña abierta, sin espacio), al reiniciar una fila vieja parecía
+// un cambio propio y pisaba el nombre nuevo.
+const PROV_PEND_KEY = 'iscm_prov_pendiente_v1';
 let provBase = new Map();
 let provBaseOcultos = new Set();
 let provSyncPromesa = null, provSyncOtra = false, provSyncFallas = 0, provSyncTimer = null;
@@ -13442,15 +13444,27 @@ function provMapaBase(arr){
 }
 function provGuardarLocal(){
   try{
+    const act = new Map(proveedores.map(x=>[x.id,x])), P = {filas:[], ocultar:[...provOcultos].filter(i=>!provBaseOcultos.has(i)), mostrar:[...provBaseOcultos].filter(i=>!provOcultos.has(i))};
+    act.forEach((x,id)=>{ const b = provBase.get(id); if(b!==JSON.stringify(x)) P.filas.push({id, antes:b||null, ahora:x}); });
+    provBase.forEach((b,id)=>{ if(!act.has(id)) P.filas.push({id, antes:b, ahora:null}); });
+    // primero lo pendiente, que ocupa poco: es lo único que no está en la nube
+    if(P.filas.length||P.ocultar.length||P.mostrar.length) localStorage.setItem(PROV_PEND_KEY, JSON.stringify(P)); else localStorage.removeItem(PROV_PEND_KEY);
     localStorage.setItem(PROV_KEY, JSON.stringify(proveedores));
     localStorage.setItem(PROV_HIDDEN_KEY, JSON.stringify([...provOcultos]));
   }catch(e){}
 }
-function provGuardarBase(lista, ids){
-  try{
-    if(lista) localStorage.setItem(PROV_BASE_KEY, JSON.stringify(lista));
-    if(ids) localStorage.setItem(PROV_HIDDEN_BASE_KEY, JSON.stringify([...ids]));
-  }catch(e){}
+// Al abrir: la lista guardada se toma como "lo de la nube", y encima se vuelve a poner lo que faltaba subir
+function provCargarLocal(){
+  const P = provLeerLS(PROV_PEND_KEY, null) || {}, filas = Array.isArray(P.filas) ? P.filas : [];
+  provBase = provMapaBase(proveedores); provBaseOcultos = new Set(provOcultos);
+  filas.forEach(f=>{
+    if(f.antes) provBase.set(f.id, f.antes); else provBase.delete(f.id);
+    const i = proveedores.findIndex(x=>x.id===f.id);
+    if(!f.ahora){ if(i>=0) proveedores.splice(i,1); } else if(i>=0) proveedores[i] = f.ahora; else proveedores.push(f.ahora);
+  });
+  (P.ocultar||[]).forEach(i=>{ provBaseOcultos.delete(i); provOcultos.add(i); });
+  (P.mostrar||[]).forEach(i=>{ provBaseOcultos.add(i); provOcultos.delete(i); });
+  try{ localStorage.removeItem('iscm_proveedores_v1__base'); localStorage.removeItem('iscm_prov_hidden_v1__base'); }catch(e){}
 }
 function provHayPendiente(){
   const L = window._fbLista;
@@ -13466,12 +13480,7 @@ function loadProv(){
   proveedores = Array.isArray(saved) ? saved : JSON.parse(JSON.stringify(PROV_INITIAL));
   provOcultos = new Set(provLeerLS(PROV_HIDDEN_KEY, []));
   try{ const sb = localStorage.getItem(PROV_BENEF_KEY); provBenef = sb ? JSON.parse(sb) : []; }catch(e){ provBenef = []; }
-  // Lo que ya estaba en la nube la última vez. Si esta PC se cerró con cambios sin subir,
-  // la diferencia contra "base" son justamente esos cambios, y se suben al volver.
-  const baseGuardada = provLeerLS(PROV_BASE_KEY, null);
-  provBase = provMapaBase(Array.isArray(baseGuardada) ? baseGuardada : proveedores);
-  const baseOcGuardada = provLeerLS(PROV_HIDDEN_BASE_KEY, null);
-  provBaseOcultos = new Set(Array.isArray(baseOcGuardada) ? baseOcGuardada : [...provOcultos]);
+  provCargarLocal();
   // Sincronizar con Firebase
   (async ()=>{
     await new Promise(r=>{ if(window._fbReady) return r(); window.addEventListener('fbReady', r, {once:true}); });
@@ -13508,7 +13517,6 @@ function provAlLlegarLista(data){
   const r = window._fbLista.rebase(data, provBase, proveedores);
   proveedores = r.lista;
   provBase = provMapaBase(data);
-  provGuardarBase(data, null);
   provGuardarLocal();
   renderProveedores(); dashRefrescarSiVisible();
   if(provHayPendiente()) provSyncSoon(500);
@@ -13518,7 +13526,6 @@ function provAlLlegarOcultos(data){
   if(provSyncPromesa){ provOcultosRemotoDiferido = data; return; }
   provOcultos = window._fbLista.idsRebase(data, provBaseOcultos, provOcultos);
   provBaseOcultos = new Set(data);
-  provGuardarBase(null, provBaseOcultos);
   provGuardarLocal();
   renderProveedores(); dashRefrescarSiVisible();
   if(provHayPendiente()) provSyncSoon(500);
@@ -13578,7 +13585,6 @@ async function provSyncUnaVez(){
     // Lo que se editó mientras subía se vuelve a aplicar (lo ya subido no cambia nada)
     proveedores = L.rebase(r.lista, baseAntes, proveedores).lista;
     provBase = provMapaBase(r.lista);
-    provGuardarBase(r.lista, null);
   }
   // 2) filas ocultas
   const baseOcAntes = provBaseOcultos;
@@ -13586,7 +13592,6 @@ async function provSyncUnaVez(){
   if(!ro.sinCambios){
     provOcultos = L.idsRebase(ro.ids, baseOcAntes, provOcultos);
     provBaseOcultos = new Set(ro.ids);
-    provGuardarBase(null, provBaseOcultos);
   }
   provGuardarLocal();
   if(huboRemap) renderProveedores();
