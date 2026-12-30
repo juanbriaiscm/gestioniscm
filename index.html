@@ -7417,28 +7417,49 @@ function dniAbrir(){
 }
 function dniArchivo(inp){ if(inp.files[0]) impLeerArchivo(inp.files[0], filas=>dniFilas(filas.map(f=>(Array.isArray(f)?f:Object.values(f)).map(c=>String(c??'')))), m=>showToast(m,'error',6000)); }
 function dniLeer(t){ dniFilas(limpiarTexto(t).split(/\r?\n/).map(l=>l.split(/\t|;|\s{2,}|\|/))); }
+function dniCasi(a, b){ // ¿dos palabras iguales salvo una o dos letras? (Noemí / Noelí)
+  if(Math.min(a.length,b.length)<4 || Math.abs(a.length-b.length)>1) return false;
+  let i = 0, x = a.length-1, y = b.length-1; while(i<=x && i<=y && a[i]===b[i]) i++; while(x>=i && y>=i && a[x]===b[y]){ x--; y--; }
+  return Math.max(x,y)-i+1 <= 1;
+}
 function dniFilas(filas){
-  const tok = n=>normalizar(n).replace(/[^a-zñ ]/g,' ').split(/\s+/).filter(Boolean), clave = n=>tok(n).sort().join(' ');
-  const porNombre = new Map(); alumnos.forEach(a=>{ const k = clave(a.nombre); if(k) (porNombre.get(k)||porNombre.set(k,[]).get(k)).push(a); });
-  const R = new Map(); _dniSin = [];
+  const tok = n=>normalizar(n).replace(/[^a-zñ ]/g,' ').split(/\s+/).filter(Boolean), orden = t=>[...t].sort().join(' ');
+  const B = new Set(debCargar().map(d=>soloDni(d.identificador))), T = alumnos.map(a=>({a, t:tok(a.nombre)})).filter(x=>x.t.length);
+  const porNombre = new Map(); T.forEach(x=>{ const k = orden(x.t); (porNombre.get(k)||porNombre.set(k,[]).get(k)).push(x.a); });
   const reDni = /(?<![\d.])(?:\d{2}-?\d{8}-?\d|\d{1,2}\.\d{3}\.\d{3}|\d{7,8})(?![\d.])/;
+  const R = new Map(), resto = []; _dniSin = [];
+  const sumar = (a,dni,parecido)=>{ const y = R.get(a.id)||R.set(a.id,{a, D:new Map()}).get(a.id); if(!y.D.has(dni)) y.D.set(dni,parecido); };
+  // primero, los nombres iguales
   filas.forEach(cel=>{
     cel = cel.map(c=>c.trim()).filter(Boolean); const cd = cel.find(c=>reDni.test(c)); if(!cd) return;
     const dni = soloDni(cd.match(reDni)[0]); if(!/^\d{7,8}$/.test(dni)) return;
     // el nombre puede estar en una celda, en dos (apellido y nombre) o pegado al DNI
-    const txt = cel.map(c=>c.replace(reDni,' ')), pruebas = [...txt, ...txt.slice(0,-1).map((c,i)=>c+' '+txt[i+1]), txt.join(' ')];
-    let hit = null; for(const p of pruebas){ const k = clave(p); if(k.includes(' ') && porNombre.has(k)){ hit = porNombre.get(k); break; } }
-    if(!hit){ // un nombre más o un nombre menos: solo si hay un único alumno posible, y queda para revisar
-      for(const p of pruebas){ const t = tok(p); if(t.length<2) continue;
-        const c = alumnos.filter(a=>{ const u = tok(a.nombre); if(u.length<2) return false; const [ch,gr] = u.length<t.length ? [u,t] : [t,u]; return ch.length>=2 && gr.length-ch.length<=2 && ch.every(x=>gr.includes(x)); });
-        if(c.length===1){ hit = c; hit.parecido = p.trim(); break; } } }
-    if(!hit){ const n = txt.find(c=>tok(c).length>=2); if(n) _dniSin.push(n.trim()); return; }
+    const txt = cel.map(c=>c.replace(reDni,' ')), P = [...txt, ...txt.slice(0,-1).map((c,i)=>c+' '+txt[i+1]), txt.join(' ')].map(p=>({p:p.replace(/\s+/g,' ').trim(), t:tok(p)})).filter(x=>x.t.length>1);
+    let hit = null; for(const x of P){ hit = porNombre.get(orden(x.t)); if(hit) break; }
+    if(!hit){ resto.push({dni, P, quien:txt.map(c=>c.trim()).filter(c=>/[a-zñ]/i.test(c)).slice(0,3).join(' ').slice(0,90)}); return; }
     if(hit.length>1){ _dniSin.push(hit[0].nombre+' (hay '+hit.length+' con ese nombre)'); return; }
-    const a = hit[0], y = R.get(a.id);
-    if(y && y.dni!==dni){ y.choque = true; return; }
-    if(!y || (y.parecido && !hit.parecido)) R.set(a.id, {a, dni, parecido:hit.parecido||'', si:!hit.parecido});
+    sumar(hit[0], dni, '');
   });
-  _dniHall = [...R.values()].filter(x=>{ if(x.choque) _dniSin.push(x.a.nombre+' (aparece con dos DNI)'); return !x.choque; });
+  // después, los parecidos: solo para alumnos sin nombre igual, y quedan para revisar
+  const libres = T.filter(x=>x.t.length>1 && !R.has(x.a.id));
+  resto.forEach(({dni,P,quien})=>{
+    let hit = null;
+    for(const {p,t} of P){
+      const c = libres.filter(({t:u})=>{ const [ch,gr] = u.length<t.length ? [u,t] : [t,u];
+        if(gr.length-ch.length<=2 && ch.every(x=>gr.includes(x))) return true;
+        if(u.length!==t.length) return false; const m = u.filter(x=>!t.includes(x)), q = t.filter(x=>!u.includes(x)); return m.length===1 && q.length===1 && dniCasi(m[0],q[0]); });
+      if(c.length===1){ hit = {a:c[0].a, p}; break; }
+    }
+    if(hit) sumar(hit.a, dni, hit.p); else if(P.length) _dniSin.push(quien+(B.has(dni)?' (está en los débitos)':''));
+  });
+  _dniHall = [];
+  R.forEach(({a,D})=>{
+    if(D.size===1){ const [dni,parecido] = [...D][0]; _dniHall.push({a, dni, parecido, si:!parecido}); return; }
+    const enB = [...D.keys()].filter(d=>B.has(d)); // más de un DNI: si uno solo está en el banco, se ofrece ese para revisar
+    if(enB.length===1) _dniHall.push({a, dni:enB[0], parecido:(D.get(enB[0])||a.nombre)+' · hay '+D.size+' DNI posibles, en el banco figura '+enB[0], si:false});
+    else _dniSin.push(a.nombre+' (aparece con '+D.size+' DNI)');
+  });
+  _dniSin.sort((x,y)=>/débitos\)$/.test(y)-/débitos\)$/.test(x));
   dniPintar();
 }
 function dniElegidos(){
@@ -7449,9 +7470,9 @@ function dniPintar(){
   const {B,L} = dniElegidos(), ya = new Set(alumnos.map(a=>soloDni(a.dni)).filter(Boolean)), n = L.filter(x=>x.si).length, par = L.filter(x=>x.parecido);
   const faltan = [...B].filter(d=>!ya.has(d)&&!L.some(x=>x.si&&x.dni===d)).length;
   document.getElementById('dni-res').innerHTML = !_dniHall.length && !_dniSin.length ? `<p class="plan-nota">En los débitos hay ${B.size} personas; ${[...B].filter(d=>ya.has(d)).length} ya están vinculadas.</p>` :
-    `<div class="bk-resumen"><ul><li><strong>${n} alumno${n!==1?'s':''}</strong> para guardar</li>${_dniHall.length-L.length?`<li>${_dniHall.length-L.length} encontrados que no hace falta guardar (ya lo tienen o no están en los débitos)</li>`:''}<li>Después quedarían ${faltan} personas de los débitos sin vincular</li>${_dniSin.length?`<li>${_dniSin.length} de la lista no se reconocieron</li>`:''}</ul></div>
-    ${par.length?`<div class="dni-rev"><strong>Nombres parecidos: tildá los que sean la misma persona</strong>${par.map(x=>`<label><input type="checkbox" ${x.si?'checked':''} onchange="_dniHall[${_dniHall.indexOf(x)}].si=this.checked;dniPintar()"> ${miniEsc(x.a.nombre)} <small>en la lista: ${miniEsc(x.parecido)}</small></label>`).join('')}</div>`:''}
-    ${_dniSin.length?`<details class="bk-quienes" style="margin-top:10px"><summary>No reconocidos (${_dniSin.length})</summary><div style="max-height:120px;overflow:auto">${_dniSin.slice(0,200).map(miniEsc).join('<br>')}</div></details>`:''}`;
+    `<div class="bk-resumen"><ul><li><strong>${n} alumno${n!==1?'s':''}</strong> para guardar</li>${_dniHall.length-L.length?`<li>${_dniHall.length-L.length} encontrados que no hace falta guardar (ya lo tienen o no están en los débitos)</li>`:''}<li>Después quedarían ${faltan} personas de los débitos sin vincular</li>${_dniSin.length?`<li>${_dniSin.length} de la lista no están en la app</li>`:''}</ul></div>
+    ${par.length?`<div class="dni-rev"><strong>Para revisar: tildá los que sean la misma persona</strong>${par.map(x=>`<label><input type="checkbox" ${x.si?'checked':''} onchange="_dniHall[${_dniHall.indexOf(x)}].si=this.checked;dniPintar()"> ${miniEsc(x.a.nombre)} <small>en la lista: ${miniEsc(x.parecido)}</small></label>`).join('')}</div>`:''}
+    ${_dniSin.length?`<details class="bk-quienes" style="margin-top:10px"><summary>No están en la app (${_dniSin.length})</summary><div style="max-height:120px;overflow:auto">${_dniSin.slice(0,200).map(miniEsc).join('<br>')}</div></details>`:''}`;
   document.getElementById('dni-ok').disabled = !n; document.getElementById('dni-ok').textContent = n ? `Guardar ${n}` : 'Guardar';
 }
 function dniGuardar(){
