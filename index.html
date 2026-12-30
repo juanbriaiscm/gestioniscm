@@ -2141,7 +2141,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
   <!-- TAB ALUMNOS -->
   <div id="tab-alumnos" style="display:none">
     <div class="page-head">
-      <h2 class="page-title"><i class="ti ti-user-check"></i>Alumnos actuales <span class="page-count" id="alu-count"></span></h2>
+      <h2 class="page-title"><i class="ti ti-user-check"></i>Alumnos actuales <select id="alu-ciclo" class="cob-anio" aria-label="Ciclo" onchange="cicloElegir(this.value)"></select> <span class="page-count" id="alu-count"></span></h2>
       <div class="tab-group" style="position:relative;display:inline-block" onmouseenter="ddShow('dd-impexp')" onmouseleave="ddHide('dd-impexp')">
         <button class="btn"><i class="ti ti-arrows-exchange"></i>Importar / Exportar ▾</button>
         <div class="tab-dropdown" id="dd-impexp">
@@ -2162,6 +2162,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
         </div>
       </div>
     </div>
+    <div id="alu-ciclo-aviso" class="cierre-iw" style="display:none;margin:0 0 12px"></div>
     <div class="controls">
       <input type="text" id="search" placeholder="Buscar alumno..." oninput="renderTable()">
       <select id="fil-carrera" onchange="renderTable()">
@@ -2607,7 +2608,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
   <!-- TAB COBRANZA -->
   <div id="tab-cobranza" style="display:none">
   <div class="page-head">
-    <h2 class="page-title"><i class="ti ti-file-invoice"></i>Facturación</h2>
+    <h2 class="page-title"><i class="ti ti-file-invoice"></i>Facturación <select id="cob-anio" class="cob-anio" aria-label="Año" onchange="cobElegirAnio(this.value)"></select></h2>
     <div class="tab-group" style="position:relative;display:inline-block" onmouseenter="ddShow('dd-cob-impexp')" onmouseleave="ddHide('dd-cob-impexp')">
       <button class="btn"><i class="ti ti-arrows-exchange"></i>Importar / Exportar ▾</button>
       <div class="tab-dropdown" id="dd-cob-impexp">
@@ -2638,6 +2639,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
               <th style="text-align:right">Débito Automático</th>
               <th style="text-align:right;font-weight:700">Total del mes</th>
               <th style="text-align:right">Var. %</th>
+              <th style="text-align:right" id="cob-th-ant"></th>
             </tr>
           </thead>
           <tbody id="cob-tbody"></tbody>
@@ -4573,6 +4575,15 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
   <div id="rd-res"></div>
   <div class="modal-actions"><button class="btn" onclick="closeModal('modal-rd')">Cancelar</button><button class="btn" id="rd-otro" style="display:none" onclick="rdReset()">Elegir otro archivo</button><button class="btn primary" id="rd-ok" style="display:none" onclick="rdRegistrar()">Registrar</button></div>
 </div></div>
+<!-- PASAR A INACTIVOS A LOS SIN MATRICULAR -->
+<div class="overlay" id="modal-inac"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="inac-titulo" style="max-width:640px">
+  <h2 id="inac-titulo"><i class="ti ti-user-off"></i> Pasar a Inactivos</h2>
+  <p class="rd-cab" id="inac-cab"></p>
+  <div class="info-box">Conservan su deuda y sus pagos, y los seguís viendo en Inactivos. Destildá a los que quieras dejar.</div>
+  <div style="display:flex;gap:8px;margin:12px 0;flex-wrap:wrap"><input type="search" id="inac-q" placeholder="Buscar alumno…" aria-label="Buscar alumno" oninput="inacPintar()" style="flex:1;min-width:160px;height:38px;border:1px solid #C5CFC7;border-radius:8px;padding:0 10px;font:inherit;font-size:14px"><button class="btn" onclick="inacTodos(true)">Tildar todos</button><button class="btn" onclick="inacTodos(false)">Destildar todos</button></div>
+  <div class="rd-caja"><div id="inac-lista" style="max-height:340px;border-top:0"></div></div>
+  <div class="modal-actions"><button class="btn" onclick="closeModal('modal-inac')">Cancelar</button><button class="btn primary" id="inac-ok" onclick="inacAplicar()"></button></div>
+</div></div>
 <!-- CONTROLAR PAGOS CON INSTIWEB -->
 <div class="overlay" id="modal-pw"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="pw-titulo" style="max-width:720px">
   <h2 id="pw-titulo"><i class="ti ti-list-check"></i> Controlar pagos con InstiWeb</h2>
@@ -4994,7 +5005,82 @@ const PER_PAGE = 50;
 // ── Ciclo lectivo de ingreso (Vacante / Matrícula) ───────────────────────────
 // Un alumno en estado Vacante o Matrícula tiene un "ciclo lectivo de ingreso" (año en el que
 // va a cursar). Hasta que ese año llegue, no aparece en listados, estadísticas ni dashboard.
-let verFuturos = false;
+// ── Ciclo lectivo que se está viendo ────────────────────────────────────────
+// Es una sola lista vista por año: en 2027, los que tienen la matrícula 2027 (paga o no); en 2026, los que todavía no.
+const CICLO_DESDE = 2027; // hasta 2026 no se separaba por matrícula
+let cicloVer = null; // null: el año en curso
+function cicloEn(a, y){ return esVacMat(a) ? Number(a.cicloIngreso)===y : Number(a.ingresoCiclo)===y || (a.conceptos||[]).some(c=>(c.tipo==='Matrícula'||c.tipo==='Diferencia')&&Number(c.ciclo)===y); }
+function cicloVista(){ return cicloVer===null ? cicloCalendario() : cicloVer; }
+function enCiclo(a, v){
+  if(a.estado==='Baja') return false; if(v==='todos') return true;
+  const c = cicloCalendario();
+  if(v>c) return cicloEn(a,v);
+  if(v===c) return c<CICLO_DESDE ? !esFuturo(a) : cicloEn(a,c);
+  return !esFuturo(a) && !cicloEn(a,c);
+}
+function enCurso(a){ return enCiclo(a, cicloCalendario()); }
+function sinMatricular(){ const c = cicloCalendario(); return c<CICLO_DESDE ? [] : alumnos.filter(a=>enCiclo(a,c-1)); }
+function cicloDeuda(a, v){ return v>cicloCalendario() ? (a.conceptos||[]).reduce((t,c)=>t+(c.pagado?0:c.monto||0),0) : (a.deuda||0); }
+function cicloElegir(v){ cicloVer = v==='todos' ? v : Number(v)===cicloCalendario() ? null : Number(v); page = 1; selected.clear(); renderStats(); renderTable(); }
+function cicloPintar(){
+  const c = cicloCalendario(), sm = sinMatricular(), L = [];
+  if(typeof cicloVer==='number' && cicloVer<c && !sm.length) cicloVer = null;
+  if(new Date().getMonth()>=7 || alumnos.some(a=>enCiclo(a,c+1))) L.push([c+1, String(c+1)]);
+  L.push([c, String(c)]); if(sm.length) L.push([c-1, `${c-1} · sin matricular`]); L.push(['todos','Todos']);
+  const v = cicloVista(), sel = document.getElementById('alu-ciclo'), av = document.getElementById('alu-ciclo-aviso');
+  sel.innerHTML = L.map(([k,t])=>`<option value="${k}" ${k===v?'selected':''}>${t}</option>`).join('');
+  const q = normalizar(document.getElementById('search').value), otros = q ? alumnos.filter(a=>a.estado!=='Baja'&&!enCiclo(a,v)&&normalizar(a.nombre).includes(q)) : [];
+  av.innerHTML = otros.length ? `<span>${otros.length===1?`<strong>${miniEsc(otros[0].nombre)}</strong> no está en ${v}: está en ${enCiclo(otros[0],c+1)&&!enCiclo(otros[0],c)?c+1:sm.includes(otros[0])?`${c-1}, sin matricular`:c}.`:`Hay ${otros.length} más con ese nombre en otros años.`}</span><button type="button" class="btn sm" onclick="cicloVerTodos()">Ver en Todos</button>`
+    : v===c-1 ? `<span>No tienen la matrícula ${c} aplicada. No suman en los totales de ${c} ni reciben cuota.</span><button type="button" class="btn sm" onclick="inacAbrir()">Pasar a Inactivos…</button>` : '';
+  av.style.display = av.innerHTML ? '' : 'none';
+}
+function cicloVerTodos(){ cicloVer = 'todos'; page = 1; renderStats(); renderTable(); }
+// ── Matricular a uno
+function puedeMatricular(a){ const y = cicloDefaultIngreso(); return y>=CICLO_DESDE && a.estado!=='Baja' && !esVacMat(a) && !cicloEn(a,y); }
+function matricular(id){
+  const y = cicloDefaultIngreso(), mat = getMatriculaVigente(), a = alumnos.find(x=>x.id===id); if(!a || guardadoBloqueado()) return;
+  const p = matCicloPendientes(y, mat).find(p=>p.a===a); if(!p){ showToast(`${a.nombre} ya tiene la matrícula ${y}`,'info'); return; }
+  if(!(p.monto>0)){ alert('Falta cargar el valor de la matrícula. Cargalo en Finanzas → Aranceles, en Reserva y Matrícula.'); return; }
+  if(a.deuda>0){ if(!confirm(`${a.nombre} debe ${fmt(a.deuda)}.\n\nPrimero tendría que pagar esa deuda. ¿Matricular igual?`)) return; }
+  else if(!confirm(`¿Matricular a ${a.nombre} en ${y}?\n\nSe le carga la matrícula: ${fmt(p.monto)}.`)) return;
+  const antes = JSON.stringify(a), lote = Date.now();
+  a.conceptos = [...(a.conceptos||[]), {tipo:p.tipo, monto:p.monto, pagado:false, ciclo:y, descripcion:String(y), lote, loteMonto:p.monto}]; recalcDeuda(a);
+  const despues = JSON.stringify(a), refrescar = ()=>{ save(); renderStats(); renderAlumnosActual(); dashRefrescarSiVisible(); };
+  refrescar();
+  mostrarDeshacer(`${a.nombre} pasó a ${y}`, ()=>{
+    if(guardadoBloqueado()) return; const i = alumnos.findIndex(x=>x.id===id);
+    if(i<0 || JSON.stringify(alumnos[i])!==despues){ showToast('Ese alumno tuvo otros cambios después. Sacale la matrícula desde Deuda / Pago.','warn',7000); return; }
+    alumnos[i] = JSON.parse(antes); refrescar(); showToast('Listo, quedó como estaba');
+  }, 20000);
+}
+// ── Pasar a Inactivos a los que no se matricularon
+let _inac = null;
+function inacAbrir(){
+  const L = sinMatricular(); if(!L.length){ showToast('No queda nadie sin matricular','info'); return; }
+  _inac = L.map(a=>({a, si:!a.acuerdo})); closeModal('modal-cierre'); document.getElementById('inac-q').value = ''; inacPintar(); document.getElementById('modal-inac').classList.add('open');
+}
+function inacVe(x){ const q = normalizar(document.getElementById('inac-q').value); return !q || normalizar(x.a.nombre).includes(q); }
+function inacTodos(v){ _inac.forEach(x=>{ if(inacVe(x)) x.si = v; }); inacPintar(); }
+function inacBoton(){ const n = _inac.filter(x=>x.si).length, b = document.getElementById('inac-ok'); b.disabled = !n; b.textContent = `Pasar ${n} a Inactivos`; }
+function inacPintar(){
+  const c = cicloCalendario(), con = _inac.filter(x=>x.a.deuda>0);
+  document.getElementById('inac-cab').innerHTML = `<strong>${_inac.length} alumnos</strong> sin la matrícula ${c} · ${con.length} deben ${fmt(con.reduce((t,x)=>t+x.a.deuda,0))}`;
+  document.getElementById('inac-lista').innerHTML = _inac.map((x,k)=>({x,k})).filter(o=>inacVe(o.x)).map(({x,k})=>`<label class="rd-fila"><input type="checkbox" ${x.si?'checked':''} onchange="_inac[${k}].si=this.checked;inacBoton()"><span><strong>${miniEsc(x.a.nombre)}</strong><small>${miniEsc([x.a.carrera,x.a.anio].filter(Boolean).join(' · '))}${x.a.acuerdo?' · tiene un acuerdo de pago':''}</small></span><b>${x.a.deuda>0?fmt(x.a.deuda):'Sin deuda'}</b></label>`).join('') || '<div class="rd-fila">Nadie con ese nombre</div>';
+  inacBoton();
+}
+function inacAplicar(){
+  if(!_inac || guardadoBloqueado()) return; const ids = _inac.filter(x=>x.si).map(x=>x.a.id); if(!ids.length) return;
+  if(!confirm(`¿Pasar ${ids.length} alumnos a Inactivos?\n\nConservan su deuda y sus pagos. Si alguno vuelve, lo reactivás y lo matriculás.${new Date().getMonth()===0?'\n\nOJO: todavía es enero y muchos se matriculan en febrero. Conviene hacerlo a fin de febrero.':''}`)) return;
+  const foto = ()=>new Map(ids.map(id=>[id, JSON.stringify(alumnos.find(a=>a.id===id))])), antes = foto(), hoy = new Date().toLocaleDateString('es-AR');
+  ids.forEach(id=>{ const a = alumnos.find(x=>x.id===id); if(!a) return; a.estado = 'Baja'; a.fechaBaja = hoy; a.acuerdo = null; });
+  const despues = foto(), refrescar = ()=>{ save(); buildCarreraFilter(); buildInactivosCarreraFilter(); renderStats(); renderAlumnosActual(); dashRefrescarSiVisible(); };
+  closeModal('modal-inac'); _inac = null; refrescar();
+  mostrarDeshacer(`${ids.length} alumnos pasaron a Inactivos`, ()=>{
+    if(guardadoBloqueado()) return; let no = 0;
+    alumnos = alumnos.map(a=>{ if(!antes.has(a.id)) return a; if(JSON.stringify(a)!==despues.get(a.id)){ no++; return a; } return JSON.parse(antes.get(a.id)); });
+    refrescar(); showToast(no?`Se deshizo, salvo en ${no} que tuvo otros cambios después`:'Listo, quedó como estaba', no?'warn':'success');
+  }, 60000);
+}
 function esVacMat(a){ return a.estado==='Vacante' || a.estado==='Matrícula'; }
 function cicloCalendario(){ return new Date().getFullYear(); }
 // Desde agosto se cargan vacantes/matrículas para el año siguiente; antes de agosto, para el año en curso.
@@ -5161,7 +5247,6 @@ function revisarMatriculaCiclo(){
   openMatriculaCiclo();
 }
 
-function toggleFuturos(){ verFuturos=!verFuturos; page=1; renderStats(); renderTable(); }
 let selected = new Set();
 let editingId = null;
 let pagoId = null;
@@ -5520,11 +5605,11 @@ function getFiltered(estOverride){
   return alumnos.filter(a=>{
     if(a.estado==='Baja') return false; // los de baja van al tab inactivos
     // Vacante/Matrícula de ciclos futuros: ocultos, salvo que se filtre por ese estado o se abra la vista de ciclo futuro
-    if(verFuturos ? !(esFuturo(a) || matriculaNueva(a)>cicloCalendario()) : (esFuturo(a) && est!=='Vacante' && est!=='Matrícula')) return false;
+    if(!enCiclo(a, cicloVista()) && !(cicloVer===null && esFuturo(a) && (est==='Vacante'||est==='Matrícula'))) return false;
     if(q && !normalizar(a.nombre).includes(normalizar(q))) return false;
     if(car && a.carrera!==car) return false;
     if(anio && a.anio!==anio) return false;
-    if(est && a.estado!==est && !(est==='Matrícula' && matriculaNueva(a))) return false;
+    if(est && a.estado!==est && !(est==='Matrícula' && matriculaNueva(a)) && !(esVacMat(a) && (est==='Debe' ? a.deuda>0 : est==='Al día' && !(a.deuda>0)))) return false;
     if(cuotasFil !== ''){
       const ca = a.cuotasAdeudadas||0;
       if(cuotasFil==='4+' && ca<4) return false;
@@ -5556,32 +5641,32 @@ function renderStatsInactivos(inac, nActivos){
   flowMarkStats('stats-row',[{index:0,tab:'inactivos',value:'',label:'Ver todos los inactivos'},{index:1,tab:'inactivos',value:'sin',label:'Ver inactivos sin deuda'},{index:2,tab:'inactivos',value:'con',label:'Ver inactivos con deuda'}]);
 }
 function renderStats(){
-  const futuros = alumnos.filter(a=>a.estado!=='Baja'&&(esFuturo(a)||matriculaNueva(a)>cicloCalendario()));
-  const cicloFut = futuros.length ? Math.min(...futuros.map(a=>matriculaNueva(a)||Number(a.cicloIngreso))) : null;
-  const activos = alumnos.filter(a=>a.estado!=='Baja'&&!esFuturo(a));
-  const deben = activos.filter(a=>a.estado==='Debe');
+  const c = cicloCalendario(), v = tabActual==='alumnos' ? cicloVista() : c, porCiclo = v!=='todos' && (c>=CICLO_DESDE || v!==c);
+  const futuros = alumnos.filter(a=>enCiclo(a,c+1));
+  const activos = alumnos.filter(a=>enCiclo(a,v));
+  const deben = activos.filter(a=>cicloDeuda(a,v)>0.009);
   const acuerdos = activos.filter(a=>a.estado==='Acuerdo');
-  const totalDeuda = activos.reduce((s,a)=>s+a.deuda,0);
-  const alDia = activos.filter(a=>a.estado==='Al día').length;
+  const totalDeuda = activos.reduce((s,a)=>s+cicloDeuda(a,v),0);
+  const alDia = activos.filter(a=>a.estado!=='Acuerdo'&&!(cicloDeuda(a,v)>0.009)).length;
   const inactivos = getInactivosReales();
   // Actualizar badge en el tab
   const tabInac = document.getElementById('tab-btn-inactivos');
   if(tabInac) tabInac.textContent = `Alumnos Inactivos${inactivos.length>0?' ('+inactivos.length+')':''}`;
   if(tabActual==='inactivos'){ renderStatsInactivos(inactivos, activos.length); return; }
   document.getElementById('stats-row').innerHTML = `
-    <div class="stat"><div class="stat-label">Total activos</div><div class="stat-value info">${activos.length}</div></div>
+    <div class="stat"><div class="stat-label">${!porCiclo?'Total activos':v<c?`Sin matricular en ${c}`:`Matriculados ${v}`}</div><div class="stat-value info">${activos.length}</div></div>
     <div class="stat"><div class="stat-label">Al día</div><div class="stat-value success">${alDia}</div></div>
     <div class="stat stat-featured"><div class="stat-label">Con deuda</div><div class="stat-value danger">${deben.length}</div></div>
-    <div class="stat stat-featured"><div class="stat-label">Deuda total de activos</div><div class="stat-value danger" title="${fmt(totalDeuda)}">${fmt(totalDeuda)}</div></div>
+    <div class="stat stat-featured"><div class="stat-label">${porCiclo?`Deuda de ${v}`:'Deuda total de activos'}</div><div class="stat-value danger" title="${fmt(totalDeuda)}">${fmt(totalDeuda)}</div></div>
   `;
   const secEl = document.getElementById('stats-row-secondary');
   if(secEl){
     secEl.innerHTML = `
       <span class="stats-secondary-caption">Otros datos</span>
       <div class="stats-secondary-item"><span class="lbl">Vacantes</span><span class="val">${alumnos.filter(a=>a.estado==='Vacante').length}</span></div>
-      <div class="stats-secondary-item"><span class="lbl">Matriculados</span><span class="val">${alumnos.filter(a=>a.estado==='Matrícula'||matriculaNueva(a)).length}</span></div>
+      ${porCiclo?'':`<div class="stats-secondary-item"><span class="lbl">Matriculados</span><span class="val">${alumnos.filter(a=>a.estado==='Matrícula'||matriculaNueva(a)).length}</span></div>`}
       <div class="stats-secondary-item" style="cursor:pointer" onclick="document.querySelector('[onclick*=inactivos]').click()"><span class="lbl">Inactivos (bajas)</span><span class="val" style="color:#B4540A">${inactivos.length}</span></div>
-      ${futuros.length>0||verFuturos?`<div class="stats-secondary-item" style="cursor:pointer" onclick="toggleFuturos()" title="Vacantes y matrículas de ciclos futuros"><span class="lbl">${verFuturos?'← Volver al ciclo actual':'Ciclo '+(cicloFut||cicloCalendario()+1)}</span><span class="val" style="color:#1F6391">${futuros.length}</span></div>`:''}
+${v===c&&futuros.length>0?`<div class="stats-secondary-item" style="cursor:pointer" onclick="if(tabActual!=='alumnos') document.getElementById('nav-dd-alumnos').click(); cicloElegir(${c+1})" title="Ver los matriculados ${c+1}"><span class="lbl">Ciclo ${c+1}</span><span class="val" style="color:#1F6391">${futuros.length}</span></div>`:''}
       ${acuerdos.length>0?`<div class="stats-secondary-item"><span class="lbl">Acuerdos activos</span><span class="val" style="color:#7A4D00">${acuerdos.length}</span></div>`:''}
     `;
   }
@@ -5593,6 +5678,7 @@ function aluOrdenar(campo){
   sel.value = v[(v.indexOf(sel.value)+1)%3] ?? ''; page = 1; renderTable();
 }
 function renderTable(){
+  cicloPintar();
   filtered = getFiltered();
   const orden = document.getElementById('fil-orden').value;
   if(orden){
@@ -5647,7 +5733,7 @@ function renderTable(){
       <td style="max-width:240px"><div class="${a.deuda>0?'monto-deuda':'monto-ok'}">${a.deuda>0?fmt(a.deuda):'Sin deuda'}</div><div class="deuda-conceptos">${tagsHtml}</div></td>
       <td class="num">${fmt(a.cuota)}</td>
       <td class="acciones">
-        <button class="btn ${a.deuda>0?'primary':'suave'} sm" onclick="${a.deuda>0?'openPago':'abrirHistorialPagos'}(${a.id})" title="${a.deuda>0?'Deuda y pagos':'Pagos'} de ${miniEsc(a.nombre)}"><i class="ti ti-${a.deuda>0?'cash':'receipt'}"></i>${a.deuda>0?'Registrar pago':'Ver pagos'}</button>
+        ${cicloVista()===cicloCalendario()-1&&!(a.deuda>0)&&puedeMatricular(a) ? `<button class="btn primary sm" onclick="matricular(${a.id})"><i class="ti ti-school"></i>Matricular ${cicloDefaultIngreso()}</button>` : `<button class="btn ${a.deuda>0?'primary':'suave'} sm" onclick="${a.deuda>0?'openPago':'abrirHistorialPagos'}(${a.id})" title="${a.deuda>0?'Deuda y pagos':'Pagos'} de ${miniEsc(a.nombre)}"><i class="ti ti-${a.deuda>0?'cash':'receipt'}"></i>${a.deuda>0?'Registrar pago':'Ver pagos'}</button>`}
         <button type="button" class="btn sm icon-only" onclick="abrirMenuAlumno(${a.id},this,event)" title="Más acciones" aria-label="Más acciones"><i class="ti ti-dots-vertical"></i></button>
       </td>
     </tr>`;
@@ -5727,14 +5813,14 @@ function flowScrollBoxes(tab){
   return [...root.querySelectorAll('.table-wrap, [style*="overflow"]')].filter(e=>e.querySelector('table')&&e.getClientRects().length);
 }
 function flowQueryMeta(tab){
-  if(tab==='alumnos')return {page,verFuturos};
+  if(tab==='alumnos')return {page,cicloVer};
   if(tab==='inactivos')return {page:inacPage,sort:inacSortField,dir:inacSortDir};
   if(tab==='proveedores')return {page:provPage,ocultas:provMostrarOcultos};
   return null;
 }
 function flowApplyMeta(tab,meta){
   if(!meta)return;
-  if(tab==='alumnos'){page=meta.page;verFuturos=meta.verFuturos;}
+  if(tab==='alumnos'){page=meta.page;cicloVer=meta.cicloVer===undefined?null:meta.cicloVer;}
   if(tab==='inactivos'){
     inacPage=meta.page;inacSortField=meta.sort;inacSortDir=meta.dir;
     ['nombre','carrera','anio','deuda','fechaBaja'].forEach(field=>{const el=document.getElementById('inac-sort-'+field);if(el)el.textContent=field===meta.sort?(meta.dir===1?' ▲':' ▼'):'';});
@@ -5789,7 +5875,7 @@ function flowMarkStats(id,actions){
 function flowPending(tab,value){
   const target=tab==='bonos-profes'?'bonos':tab;switchTab(target,document.getElementById('nav-dd-'+target));
   if(tab==='alumnos'){
-    verFuturos=false;clearFilters();document.getElementById('fil-estado').value=value;page=1;renderStats();renderTable();
+    if(tabActual!=='alumnos') cicloVer=null; clearFilters();document.getElementById('fil-estado').value=value;page=1;renderStats();renderTable();
   }else if(tab==='inactivos'){
     clearInactivosFilters();document.getElementById('inac-deuda').value=value;inacPage=1;renderInactivos();
   }else if(tab==='proveedores'){
@@ -5807,7 +5893,7 @@ function flowPending(tab,value){
 }
 function flowStudentTotal(){
   const state=document.getElementById('fil-estado')?.value;
-  return alumnos.filter(a=>a.estado!=='Baja'&&(verFuturos?(esFuturo(a)||matriculaNueva(a)>cicloCalendario()):(!esFuturo(a)||state==='Vacante'||state==='Matrícula'))).length;
+  return alumnos.filter(a=>enCiclo(a,cicloVista())||(cicloVer===null&&esFuturo(a)&&(state==='Vacante'||state==='Matrícula'))).length;
 }
 function flowWatchTab(tab){
   if(_flowActiveObserver)_flowActiveObserver.disconnect();
@@ -5899,7 +5985,7 @@ function miniIrCarrera(idx){
   const tab=inac?'inactivos':'alumnos';
   switchTab(tab,document.getElementById('nav-dd-'+tab));
   if(inac){clearInactivosFilters();document.getElementById('inac-carrera').value=c;inacPage=1;renderInactivos();}
-  else {verFuturos=false;clearFilters();document.getElementById('fil-carrera').value=c;page=1;renderTable();}
+  else {cicloVer=null;clearFilters();document.getElementById('fil-carrera').value=c;page=1;renderTable();}
 }
 function miniAcuerdoMenu(id,btn,ev){
   ev.stopPropagation();document.getElementById('mini-ac-menu')?._close?.();
@@ -5939,7 +6025,7 @@ function miniAsistMesChanged(){
 }
 
 function renderResumen(){
-  const activos = alumnos.filter(a=>!['Baja','Vacante','Matrícula'].includes(a.estado));
+  const activos = cicloCalendario()<CICLO_DESDE ? alumnos.filter(a=>!['Baja','Vacante','Matrícula'].includes(a.estado)) : alumnos.filter(enCurso);
   const inactivos = getInactivosReales();
   window._miniResumenCarreras = [];
   function bloque(datos, inac){
@@ -7591,6 +7677,7 @@ function abrirMenuAlumno(id, btn, ev){
   m.className = 'alu-menu';
   m._for = btn;
   m.innerHTML = `
+    ${puedeMatricular(a)?`<button type="button" data-act="mat"><i class="ti ti-school"></i>Matricular ${cicloDefaultIngreso()}</button>`:''}
     <button type="button" data-act="deuda"><i class="ti ti-plus"></i>Agregar deuda</button>
     ${a.deuda>0?`<button type="button" data-act="plan"><i class="ti ti-calendar-dollar"></i>${a.acuerdo&&a.acuerdo.plan?'Ver plan de pagos':'Armar plan de pagos'}</button>`:''}
     ${a.deuda>0?'<button type="button" data-act="hist"><i class="ti ti-history"></i>Ver pagos</button>':''}
@@ -7610,6 +7697,7 @@ function abrirMenuAlumno(id, btn, ev){
     const act = b.dataset.act;
     cerrarMenuAlumno();
     if(act==='hist') abrirHistorialPagos(id);
+    else if(act==='mat') matricular(id);
     else if(act==='deuda') openAgregarDeuda(id);
     else if(act==='plan') planAbrir(id);
     else if(act==='edit') openEdit(id);
@@ -8149,7 +8237,7 @@ function planProcesar(rows, filename){
 function planConfirmar(){
   if(!planFilas.length) return;
   const base=Date.now(); const n=planFilas.length;
-  planFilas.forEach((f,i)=>{ const a={...f, id: base+i}; a.becaPct=getBecaPctAlumno(a); alumnos.push(a); });
+  planFilas.forEach((f,i)=>{ const a={...f, id: base+i}; a.becaPct=getBecaPctAlumno(a); if(cicloCalendario()>=CICLO_DESDE && !esVacMat(a) && a.estado!=='Baja') a.ingresoCiclo=cicloCalendario(); alumnos.push(a); });
   sortAlumnos(); save();
   buildCarreraFilter(); buildInactivosCarreraFilter();
   renderStats(); renderInactivosStats(); renderAlumnosActual(); renderInactivos();
@@ -8444,9 +8532,10 @@ function confirmarReactivar(){
   tabBtn.classList.add('active');
   document.getElementById('tab-inactivos').style.display='none';
   document.getElementById('tab-alumnos').style.display='';
+  if(!enCurso(a)) cicloVer = cicloCalendario()-1;
   document.getElementById('search').value = a.nombre.split(',')[0];
-  renderTable();
-  showToast(`${a.nombre} reactivado correctamente`);
+  renderStats(); renderTable();
+  showToast(enCurso(a) ? `${a.nombre} reactivado correctamente` : `${a.nombre} reactivado. Falta matricularlo en ${cicloCalendario()}.`);
 }
 
 // ── Edit / New Alumno ─────────────────────────────────────────────────────────
@@ -8600,6 +8689,7 @@ function saveAlumno(){
 
   if(editingId===-1){
     data.id = Date.now();
+    if(cicloCalendario()>=CICLO_DESDE && !esVacMat(data) && data.estado!=='Baja') data.ingresoCiclo = cicloCalendario(); // empieza a cursar este año
     alumnos.push(data);
   } else {
     const idx = alumnos.findIndex(x=>x.id===editingId);
@@ -9150,7 +9240,7 @@ function deudaAntiguedadHtml(lista){
 }
 function dashIrCuotas(v){
   switchTab('alumnos', document.getElementById('nav-dd-alumnos'));
-  verFuturos = false; clearFilters(); document.getElementById('fil-estado').value = ''; document.getElementById('fil-cuotas').value = v; document.getElementById('fil-orden').value = 'deuda-desc';
+  cicloVer = null; clearFilters(); document.getElementById('fil-estado').value = ''; document.getElementById('fil-cuotas').value = v; document.getElementById('fil-orden').value = 'deuda-desc';
   if(v==='0') document.getElementById('fil-estado').value = 'Debe';
   page = 1; renderTable();
 }
@@ -9173,7 +9263,7 @@ function colorCarrera(nombre){
 function carreraTag(c){ return c ? `<span class="carr-tag" style="--cc:${colorCarrera(c)}">${miniEsc(c)}</span>` : ''; }
 function carreraCab(c, detalle){ return `<div class="carr-cab" style="--cc:${c?colorCarrera(c):'#5B675F'}"><strong>${miniEsc(c||'Sin carrera')}</strong>${detalle?`<span>${detalle}</span>`:''}</div>`; }
 function renderDashboard(){
-  const activos = alumnos.filter(a=>a.estado!=='Baja'&&!esFuturo(a));
+  const activos = alumnos.filter(enCurso);
   const deben   = activos.filter(a=>a.estado==='Debe');
   const alDia   = activos.filter(a=>a.estado==='Al día');
   // Vacantes y matriculados se cuentan aunque estén cargados para un ciclo futuro
@@ -9188,7 +9278,7 @@ function renderDashboard(){
   const sinConciliar = concContarSinConciliar();
 
   // Cobranza
-  const cob = COBRANZA_DATA;
+  const cob = cobPanel();
   const cobTotal = cob.reduce((s,m)=>s+(m.pp+m.pmc+m.ef+m.da),0);
   const cobMeses = cob.filter(m=>(m.pp+m.pmc+m.ef+m.da)>0);
   const ultimoMes = cobMeses[cobMeses.length-1];
@@ -9221,7 +9311,7 @@ function renderDashboard(){
   if(inacDeuda>0) alertas.push({type:'warn', tab:()=>dashIrTab('inactivos'), msg:`Inactivos con deuda pendiente: ${fmt(inacDeuda)}`});
   if(saldoCaja<0) alertas.push({type:'danger', tab:()=>dashIrTab('caja'), msg:`Saldo de caja negativo: ${fmt(saldoCaja)}`});
   if(sinConciliar>0) alertas.push({type:'warn', tab:()=>dashIrTab('conciliacion'), msg:`${sinConciliar} movimiento${sinConciliar!==1?'s':''} sin conciliar`});
-  if(cobMeses.length===0) alertas.push({type:'info', tab:()=>dashIrTab('cobranza'), msg:'Todavía no cargaste cobranza este período — cargala en Facturación'});
+  if(cobMeses.length===0) alertas.push({type:'info', tab:()=>dashIrTab('cobranza'), msg:'Todavía no cargaste cobranza este año — cargala en Facturación'});
   if(cobMeses.length>0 && varCob!==null && varCob>50) alertas.push({type:'ok', tab:()=>dashIrTab('cobranza'), msg:`Cobranza de ${ultimoMes.mes} creció ${varCob.toFixed(1)}% vs mes anterior`});
   { const t = falTexto(); if(t) alertas.push({type:'info', tab:falAbrir, msg:t}); }
   // Acuerdos de pago (alumnos)
@@ -9329,7 +9419,7 @@ function dashSeleccionarMesCobranza(mesNombre){
 }
 
 function renderIndicadores(){
-  const activos = alumnos.filter(a=>a.estado!=='Baja'&&!esFuturo(a));
+  const activos = alumnos.filter(enCurso);
   const deben   = activos.filter(a=>a.estado==='Debe');
   const alDia   = activos.filter(a=>a.estado==='Al día');
   const totalDeuda = activos.reduce((s,a)=>s+a.deuda,0);
@@ -9337,7 +9427,7 @@ function renderIndicadores(){
   const inacDeuda  = inactivos.reduce((s,a)=>s+a.deuda,0);
 
   // Cobranza
-  const cob = COBRANZA_DATA;
+  const cob = cobPanel();
   const cobMeses = cob.filter(m=>(m.pp+m.pmc+m.ef+m.da)>0);
   const ultimoMes = cobMeses[cobMeses.length-1];
   const mesMostrado = (dashMesCobranzaSel && cob.find(m=>m.mes===dashMesCobranzaSel)) || ultimoMes;
@@ -9346,7 +9436,7 @@ function renderIndicadores(){
   // Carreras
   const carreras = [...new Set(alumnos.map(a=>a.carrera).filter(c=>c && c.trim()))].sort();
   const carreraStats = carreras.map(c=>{
-    const grupo = alumnos.filter(a=>a.carrera===c&&a.estado!=='Baja'&&!esFuturo(a));
+    const grupo = alumnos.filter(a=>a.carrera===c&&enCurso(a));
     const deuda = grupo.reduce((s,a)=>s+a.deuda,0);
     return {c, total:grupo.length, deben:grupo.filter(a=>a.estado==='Debe').length, deuda};
   }).sort((a,b)=>b.total-a.total);
@@ -9410,7 +9500,7 @@ function renderIndicadores(){
 
       <!-- Cobranza mensual mini chart -->
       <div class="dash-card">
-        <h3><i class="ti ti-chart-line"></i>Cobranza mensual${mesMostrado?' – '+mesMostrado.mes:''}</h3>
+        <h3><i class="ti ti-chart-line"></i>Cobranza mensual${mesMostrado?' – '+mesMostrado.mes+' '+cob.anioPanel:''}</h3>
         ${cobMeses.length===0
           ? `<div style="text-align:center;padding:16px 8px;color:#5B675F">
               <i class="ti ti-upload" style="font-size:22px;display:block;margin-bottom:6px"></i>
@@ -9419,7 +9509,7 @@ function renderIndicadores(){
             </div>`
           : distHTML}
         <div style="margin-top:12px;border-top:1px solid #EAEFEB;padding-top:10px">
-          <div style="font-size:12px;color:#5B675F;margin-bottom:4px;text-transform:uppercase;letter-spacing:.04em">Evolución anual</div>
+          <div style="font-size:12px;color:#5B675F;margin-bottom:4px;text-transform:uppercase;letter-spacing:.04em">Evolución ${cob.anioPanel}</div>
           <div class="dash-cobranza-bar">${cobBarras}</div>
         </div>
       </div>
@@ -9515,14 +9605,14 @@ function renderIndicadores(){
 }
 
 function openCierreMes(){
-  const activos = alumnos.filter(a=>a.estado!=='Baja'&&!esFuturo(a));
+  const activos = alumnos.filter(enCurso);
   const deben   = activos.filter(a=>a.estado==='Debe');
   const alDia   = activos.filter(a=>a.estado==='Al día');
   const inactivos = alumnos.filter(a=>a.estado==='Baja');
   const totalDeuda = activos.reduce((s,a)=>s+a.deuda,0);
   const inacDeuda  = inactivos.reduce((s,a)=>s+a.deuda,0);
 
-  const cob = COBRANZA_DATA;
+  const cob = cobPanel();
   const cobMeses = cob.filter(m=>(m.pp+m.pmc+m.ef+m.da)>0);
   const ultimoMes = cobMeses[cobMeses.length-1];
   const cobTotal = cob.reduce((s,m)=>s+(m.pp+m.pmc+m.ef+m.da),0);
@@ -9546,7 +9636,8 @@ function openCierreMes(){
   if(mesActualIdx>=0){
     document.getElementById('cierre-mes').value = MESES_ES[(mesActualIdx+1)%12];
   }
-  document.getElementById('cierre-preview').innerHTML=`
+  const _sinMat = sinMatricular();
+  document.getElementById('cierre-preview').innerHTML=(_sinMat.length?`<div class="cierre-iw" style="margin-bottom:12px"><i class="ti ti-user-off"></i><span><strong>${_sinMat.length} alumnos no se matricularon en ${cicloCalendario()}.</strong> No reciben cuota ni entran en estos números.</span><button type="button" class="btn" onclick="inacAbrir()">Pasar a Inactivos…</button></div>`:'')+`
     <div class="cierre-resumen-grid">
       <div class="cierre-kpi"><div class="cierre-kpi-val" style="color:#1F6391">${activos.length}</div><div class="cierre-kpi-label">Total activos</div></div>
       <div class="cierre-kpi"><div class="cierre-kpi-val" style="color:#0A7A2F">${alDia.length}</div><div class="cierre-kpi-label">Al día</div></div>
@@ -9554,7 +9645,7 @@ function openCierreMes(){
       <div class="cierre-kpi"><div class="cierre-kpi-val" style="color:#B4540A">${inactivos.length}</div><div class="cierre-kpi-label">Inactivos</div></div>
       <div class="cierre-kpi"><div class="cierre-kpi-val" style="color:#B42318;font-size:15px">${fmt(totalDeuda)}</div><div class="cierre-kpi-label">Deuda activos</div></div>
       <div class="cierre-kpi"><div class="cierre-kpi-val" style="color:#8e44ad;font-size:15px">${fmt(cobUltimo)}</div><div class="cierre-kpi-label">Cobranza ${ultimoMes?ultimoMes.mes:'mes actual'}</div></div>
-      <div class="cierre-kpi"><div class="cierre-kpi-val" style="color:#0B7A75;font-size:15px">${fmt(cobTotal)}</div><div class="cierre-kpi-label">Cobranza acum.</div></div>
+      <div class="cierre-kpi"><div class="cierre-kpi-val" style="color:#0B7A75;font-size:15px">${fmt(cobTotal)}</div><div class="cierre-kpi-label">Cobranza ${cob.anioPanel}</div></div>
       <div class="cierre-kpi"><div class="cierre-kpi-val" style="color:${saldoCaja>=0?'#0A7A2F':'#B42318'};font-size:15px">${fmt(saldoCaja)}</div><div class="cierre-kpi-label">Saldo de caja</div></div>
     </div>
 
@@ -9586,7 +9677,7 @@ function openCierreMes(){
     </div>`:''}
 
     <div class="cierre-section">
-      <div class="dash-alert info"><i class="ti ti-info-circle" style="margin:0 4px 0 0"></i>Al confirmar: <strong>${alDia.length}</strong> alumnos al día y <strong>${deben.length}</strong> con deuda recibirán 1 cuota del nuevo mes.</div>
+      <div class="dash-alert info"><i class="ti ti-info-circle" style="margin:0 4px 0 0"></i>${cicloCalendario()<CICLO_DESDE?`Al confirmar: <strong>${alDia.length}</strong> alumnos al día y <strong>${deben.length}</strong> con deuda recibirán 1 cuota del nuevo mes.`:`La cuota del nuevo mes es solo para los <strong>${activos.length}</strong> matriculados en ${cicloCalendario()}.`}</div>
     </div>
   `;
   iwEnCierre();
@@ -9605,7 +9696,10 @@ function ejecutarCierre(){
     alert(`La lista de InstiWeb que cargaste es de ${conLista.mes} y estás cerrando ${nuevoMes}.\n\nEl cierre no se ejecutó. Corregí el mes, o quitá la lista.`);
     return;
   }
-  if(!confirm('¿Confirmar cierre de mes? Esta acción no se puede deshacer.'+(conLista?`\n\n${conLista.deLista} alumnos van con el monto de InstiWeb.`:''))) return;
+  const anioCuota = (()=>{ const M = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'], y = parseInt((mes||'').match(/\d{4}/)?.[0]) || new Date().getFullYear(), d = M.findIndex(x=>(mes||'').toLowerCase().includes(x)), h = M.findIndex(x=>nuevoMes.toLowerCase().includes(x)); return d>=0 && h>=0 && h<d ? y+1 : y; })();
+  const recibe = a=>anioCuota<CICLO_DESDE || cicloEn(a, anioCuota), cursan = alumnos.filter(a=>a.estado!=='Baja' && !(esVacMat(a) && Number(a.cicloIngreso)>anioCuota)), con = cursan.filter(recibe).length;
+  if(!con){ alert(`Nadie tiene aplicada la matrícula ${anioCuota}, así que no se generaría ninguna cuota.\n\nEl cierre no se ejecutó.`); return; }
+  if(!confirm('¿Confirmar cierre de mes? Esta acción no se puede deshacer.'+(anioCuota<CICLO_DESDE?'':`\n\nReciben la cuota: ${con} alumnos matriculados en ${anioCuota}.${cursan.length>con?`\nNo la reciben: ${cursan.length-con} sin matricular.`:''}`)+(conLista?`\n\n${conLista.deLista} alumnos van con el monto de InstiWeb.`:''))) return;
 
   // Si estamos cerrando Diciembre, ofrecer guardar el año antes
   const mesActualLower = (mes||'').toLowerCase();
@@ -9634,7 +9728,7 @@ function ejecutarCierre(){
   }
 
   alumnos.forEach(a=>{
-    if(a.estado==='Al día'||a.estado==='Debe'||a.estado==='Acuerdo'){
+    if((a.estado==='Al día'||a.estado==='Debe'||a.estado==='Acuerdo') && recibe(a)){
       if(!a.conceptos) a.conceptos=[];
       // Recalcular cuota automáticamente según arancel vigente y % de beca real del alumno
       const tipo = arancelTipoAlumno(a);
@@ -9689,7 +9783,7 @@ function openCierreAnio(){
   const totalPromueven = porAnio['1°']+porAnio['2°']+porAnio['3°'];
 
   document.getElementById('cierre-anio-preview').innerHTML = `
-    ${yaPromovidos(cicloCalendario())?'<div class="dash-alert warn" style="margin-bottom:10px"><strong>Parece que el cierre de año ya se hizo:</strong> no hay alumnos en 1° para promover. No lo ejecutes otra vez.</div>':''}
+    ${yaPromovidos(cicloDefaultIngreso())?'<div class="dash-alert warn" style="margin-bottom:10px"><strong>Parece que el cierre de año ya se hizo:</strong> no hay alumnos en 1° para promover. No lo ejecutes otra vez.</div>':''}
     <div class="cierre-resumen-grid">
       <div class="cierre-kpi"><div class="cierre-kpi-val" style="color:#1F6391">${porAnio['1°']}</div><div class="cierre-kpi-label">1° → pasan a 2°</div></div>
       <div class="cierre-kpi"><div class="cierre-kpi-val" style="color:#0A7A2F">${porAnio['2°']}</div><div class="cierre-kpi-label">2° → pasan a 3°</div></div>
@@ -9737,7 +9831,7 @@ async function ejecutarCierreAnio(){
   const lista = aniosCargar();
   const previo = lista.find(c=>c.tipo==='cierre-anio' && (c.label===snap.label || Date.now()-c.id < 180*864e5));
   if(previo && !confirm('⚠ Ya hiciste un cierre de año ('+previo.label+', el '+previo.fechaGuardado+').\n\nSi lo ejecutás otra vez, los alumnos suben OTRO año.\n\n¿Ejecutarlo igual?')) return;
-  if(yaPromovidos(cicloCalendario())){
+  if(yaPromovidos(cicloDefaultIngreso())){
     const t = prompt('⚠ PARECE QUE EL CIERRE DE AÑO YA SE HIZO\n\nNo hay ningún alumno en 1° para promover: los de 1° ya figuran en 2°. Si seguís, todos los de 2° y 3° suben OTRO año.\n\nPara cancelar, tocá Cancelar. Si estás seguro, escribí PROMOVER:');
     if((t||'').trim().toUpperCase()!=='PROMOVER'){ showToast('Cierre de año cancelado. No se cambió nada.','info'); return; }
   }
@@ -9755,7 +9849,7 @@ async function ejecutarCierreAnio(){
   let promovidos = 0;
   alumnos.forEach(a=>{
     if(a.estado==='Baja') return;
-    if(esIngresante(a) || Number(a.ingresoCiclo)>=cicloCalendario()) return; // ingresantes (Vacante/Matrícula de ciclo futuro): conservan su año de ingreso
+    if(esIngresante(a) || Number(a.ingresoCiclo)>=cicloDefaultIngreso()) return; // ingresantes (Vacante/Matrícula de ciclo futuro): conservan su año de ingreso
     const nuevo = ANIO_SIGUIENTE[a.anio];
     if(nuevo && nuevo!==a.anio){
       a.anio = nuevo;
@@ -10838,26 +10932,45 @@ document.querySelectorAll('#tab-aranceles input[type=number]').forEach(inp => {
   inp.addEventListener('input', previewAranceles);
 });
 
-// ── COBRANZA 2025 ──────────────────────────────────────────────
-const COBRANZA_DEFAULT = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
-  .map(mes=>({ mes, pp:0, pmc:0, ef:0, da:0 }));
-let COBRANZA_DATA = (()=>{
-  try{ const s=localStorage.getItem('iscm_cobranza'); return s?JSON.parse(s):COBRANZA_DEFAULT; }catch(e){ return COBRANZA_DEFAULT; }
-})();
+// ── FACTURACIÓN, POR AÑO ──────────────────────────────────────
+// 2026 sigue en 'iscm_cobranza', donde estuvo siempre. Los demás años van juntos en COB_ANIOS_KEY.
+const COB_ANIOS_KEY = 'iscm_cobranza_anios_v1', COB_BASE = '2026';
+const cobVacio = ()=>['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'].map(mes=>({ mes, pp:0, pmc:0, ef:0, da:0 }));
+const cobAnioHoy = ()=>String(Math.max(Number(COB_BASE), new Date().getFullYear()));
+const cobTot = r=>(r.pp||0)+(r.pmc||0)+(r.ef||0)+(r.da||0);
+let cobBase = null, cobOtros = {}, cobAnio = cobAnioHoy(), COBRANZA_DATA, _cobListo = false;
+try{ cobBase = JSON.parse(localStorage.getItem('iscm_cobranza')||'null'); cobOtros = JSON.parse(localStorage.getItem(COB_ANIOS_KEY)||'null')||{}; }catch(e){}
+function cobDe(y){ y = String(y); if(y===COB_BASE) return cobBase = cobBase||cobVacio(); return cobOtros[y] || cobVacio(); }
+function cobTomar(){ COBRANZA_DATA = cobDe(cobAnio); }
+cobTomar();
+const cobHay = y=>cobDe(y).some(r=>cobTot(r)>0);
+// Para los paneles: el año en curso; en enero, hasta que se cargue algo, el anterior
+function cobPanel(){ const y = cobAnioHoy(), a = String(y-1), usa = !cobHay(y)&&cobHay(a) ? a : y, L = cobDe(usa); L.anioPanel = usa; return L; }
+function cobAnios(){ const h = new Date(), L = new Set(['2025', COB_BASE, cobAnioHoy(), cobAnio, ...Object.keys(cobOtros)]); if(h.getMonth()===11) L.add(String(h.getFullYear()+1)); return [...L].sort().reverse(); }
+function cobElegirAnio(y){
+  if(document.activeElement && document.activeElement.closest && document.activeElement.closest('#cob-tbody')) document.activeElement.blur();
+  cobEditMode = false; cobAnio = String(y); cobTomar(); renderCobranza();
+}
 // Sincronizar con Firebase al iniciar (asíncrono)
 (async ()=>{
   await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); });
   if(!window._fb) return;
-  const remote = await window._fb.get('iscm_cobranza');
-  if(remote){ COBRANZA_DATA = remote; renderCobranza(); }
-  window._fb.listen('iscm_cobranza', data=>{ COBRANZA_DATA=data; renderCobranza(); dashRefrescarSiVisible(); });
+  const toma = (base, otros)=>{ if(base) cobBase = base; if(otros) cobOtros = otros; cobTomar(); renderCobranza(); };
+  const [remote, otros] = await Promise.all([window._fb.get('iscm_cobranza'), window._fb.get(COB_ANIOS_KEY)]);
+  _cobListo = true; toma(remote, otros);
+  window._fb.listen('iscm_cobranza', data=>{ toma(data, null); dashRefrescarSiVisible(); });
+  window._fb.listen(COB_ANIOS_KEY, data=>{ toma(null, data||{}); dashRefrescarSiVisible(); });
 })();
 function cobSave(){
-  try{ localStorage.setItem('iscm_cobranza', JSON.stringify(COBRANZA_DATA)); }catch(e){}
-  if(window._fb) window._fb.set('iscm_cobranza', COBRANZA_DATA).catch(()=>{});
+  const base = cobAnio===COB_BASE; if(base) cobBase = COBRANZA_DATA; else cobOtros = {...cobOtros, [cobAnio]:COBRANZA_DATA};
+  const k = base ? 'iscm_cobranza' : COB_ANIOS_KEY, v = base ? cobBase : cobOtros;
+  try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){}
+  if(window._fb) window._fb.set(k, v).catch(()=>showToast('No se pudo guardar Facturación en la nube. Revisá la conexión y volvé a guardar.','error',8000));
 }
 function cobUpdateCell(idx, field, val){
   const n = parseFloat(String(val).replace(/\./g,'').replace(',','.')) || 0;
+  if((COBRANZA_DATA[idx][field]||0)===n) return;
+  if(window._fb && !_cobListo){ showToast('Todavía no se pudo leer de la nube. Probá en unos segundos.','error'); renderCobranza(); return; }
   COBRANZA_DATA[idx][field] = n;
   cobSave();
   renderCobranza();
@@ -10874,6 +10987,9 @@ function fmt$(n){ if(n===0) return '—'; const p=(parseFloat(n)||0).toFixed(2).
 function fmtPct(n){ return n===null?'—':(n>=0?'+':'')+n.toFixed(1)+'%'; }
 
 function renderCobranza(){
+  const selA = document.getElementById('cob-anio'), anioAnt = String(cobAnio-1), ant = cobDe(anioAnt), hayAnt = cobHay(anioAnt);
+  selA.innerHTML = cobAnios().map(y=>`<option value="${y}" ${y===cobAnio?'selected':''}>${y}</option>`).join('');
+  const thA = document.getElementById('cob-th-ant'); thA.textContent = 'Contra '+anioAnt; thA.style.display = hayAnt?'':'none';
   const activos = COBRANZA_DATA.filter(r=>r.pp+r.pmc+r.ef+r.da>0);
   const totalGlobal = activos.reduce((s,r)=>s+r.pp+r.pmc+r.ef+r.da,0);
   const totalPP  = activos.reduce((s,r)=>s+r.pp,0);
@@ -10881,6 +10997,8 @@ function renderCobranza(){
   const totalEF  = activos.reduce((s,r)=>s+r.ef,0);
   const totalDA  = activos.reduce((s,r)=>s+r.da,0);
   const mesesActivos = activos.length;
+  // mismos meses del año anterior, para que un año a medio cargar no se compare contra uno entero
+  const totalAnt = ant.reduce((t,r,i)=>t+(COBRANZA_DATA[i]&&cobTot(COBRANZA_DATA[i])>0&&cobTot(r)>0?cobTot(r):0),0), totalCmp = COBRANZA_DATA.reduce((t,r,i)=>t+(ant[i]&&cobTot(ant[i])>0?cobTot(r):0),0);
   const promMensual = mesesActivos ? totalGlobal/mesesActivos : 0;
 
   // Calcular mejor canal dinámicamente
@@ -10894,7 +11012,8 @@ function renderCobranza(){
 
   // Stats cards
   document.getElementById('cob-stats').innerHTML = [
-    {label:'Facturación acumulada',val:fmt$(totalGlobal),cls:'info'},
+    {label:'Facturación '+cobAnio,val:fmt$(totalGlobal),cls:'info'},
+    ...(totalAnt>0?[{label:`Contra ${anioAnt}, mismos meses`,val:fmtPct((totalCmp-totalAnt)/totalAnt*100),cls:totalCmp>=totalAnt?'success':'danger'}]:[]),
     {label:'Promedio mensual',val:fmt$(promMensual),cls:''},
     {label:'Meses con datos',val:mesesActivos+' / 12',cls:''},
     {label:'Mejor canal',val:mejorCanal.label,cls:'success'},
@@ -10903,7 +11022,7 @@ function renderCobranza(){
   // Botón editar en el encabezado de la tabla
   const tableHeader = document.getElementById('cob-table-header');
   if(tableHeader) tableHeader.innerHTML = `
-    <span style="font-size:14px;font-weight:600"><i class="ti ti-calendar-stats"></i>Facturación mensual</span>
+    <span style="font-size:14px;font-weight:600"><i class="ti ti-calendar-stats"></i>Facturación mensual ${cobAnio}</span>
     <div style="display:flex;gap:8px">
       <button id="btn-cob-edit" class="${cobEditMode?'btn success':'btn'}" onclick="toggleCobEdit()">
         ${cobEditMode?'<i class="ti ti-check"></i>Guardar':'<i class="ti ti-edit"></i>Editar datos'}
@@ -10914,10 +11033,10 @@ function renderCobranza(){
   const inputStyle = `border:none;background:#fffbe6;border-bottom:1px dashed #aaa;font-size:14px;text-align:right;width:130px;padding:2px 4px;border-radius:3px;color:#1a1a1a;font-family:inherit`;
 
   // Tabla mensual
-  let tbodyHtml='', prevTotal=0;
+  let tbodyHtml='', prevTotal=cobTot(ant[11]); // enero se compara con diciembre del año anterior
   COBRANZA_DATA.forEach((r,i)=>{
     const total=r.pp+r.pmc+r.ef+r.da;
-    const varPct = i===0||prevTotal===0 ? null : (total-prevTotal)/prevTotal*100;
+    const varPct = prevTotal===0||total===0 ? null : (total-prevTotal)/prevTotal*100, tAnt = cobTot(ant[i]), cmp = total>0&&tAnt>0 ? (total-tAnt)/tAnt*100 : null;
     const esActivo = total>0;
     const varColor = varPct===null?'':(varPct>=0?'color:#0A7A2F':'color:#B42318');
     const cell = (field) => cobEditMode
@@ -10931,6 +11050,7 @@ function renderCobranza(){
       <td style="text-align:right">${cell('da')}</td>
       <td style="text-align:right;font-weight:700">${fmt$(total)}</td>
       <td style="text-align:right;${varColor}">${fmtPct(varPct)}</td>
+      ${hayAnt?`<td style="text-align:right;${cmp===null?'':cmp>=0?'color:#0A7A2F':'color:#B42318'}" title="${r.mes} ${anioAnt}: ${fmt$(tAnt)}">${fmtPct(cmp)}</td>`:''}
     </tr>`;
     if(esActivo) prevTotal=total;
   });
@@ -10942,7 +11062,7 @@ function renderCobranza(){
     <td style="text-align:right">${fmt$(totalEF)}</td>
     <td style="text-align:right">${fmt$(totalDA)}</td>
     <td style="text-align:right;color:#0A7A2F">${fmt$(totalGlobal)}</td>
-    <td></td>
+    <td></td>${hayAnt?'<td></td>':''}
   </tr>`;
 
   // Gráfico SVG de barras — más grande
@@ -11074,7 +11194,7 @@ function cobimpProcesar(rows, filename){
   const faltan=['pp','pmc','ef','da'].filter(k=>!canales.includes(k));
   const nombres={pp:'Pronto Pago',pmc:'Pago Mis Cuentas',ef:'Efectivo',da:'Débito Automático'};
   document.getElementById('cobimp-resumen').innerHTML=`
-    <div><strong>${impEsc(filename)}</strong> — se actualizan <b>${cambian.length}</b> mes${cambian.length!==1?'es':''}${filas.length>cambian.length?` (${filas.length-cambian.length} sin cambios)`:''}.</div>
+    <div><strong>${impEsc(filename)}</strong> — en <b>${cobAnio}</b> se actualizan <b>${cambian.length}</b> mes${cambian.length!==1?'es':''}${filas.length>cambian.length?` (${filas.length-cambian.length} sin cambios)`:''}.</div>
     ${sobre?`<div class="warn">${sobre} mes${sobre!==1?'es ya tienen':' ya tiene'} datos cargados y se van a reemplazar.</div>`:''}
     ${faltan.length?`<div class="warn">El archivo no trae: ${faltan.map(k=>nombres[k]).join(', ')}. Esos valores se mantienen.</div>`:''}
     ${ignoradas?`<div class="warn">${ignoradas} fila${ignoradas!==1?'s':''} con un mes que no reconocí se omiten.</div>`:''}`;
@@ -11090,12 +11210,13 @@ function cobimpProcesar(rows, filename){
 }
 function cobImpConfirmar(){
   if(!cobImpFilas.length) return;
+  if(window._fb && !_cobListo){ showToast('Todavía no se pudo leer de la nube. Probá en unos segundos.','error'); return; }
   const n=cobImpFilas.length;
   cobImpFilas.forEach(f=>{ COBRANZA_DATA[f.idx]={...COBRANZA_DATA[f.idx],...f.nuevo}; });
   cobSave(); renderCobranza();
   if(typeof dashRefrescarSiVisible==='function') dashRefrescarSiVisible();
   closeModal('modal-import-cob'); cobimpReset();
-  showToast(`Facturación importada · ${n} mes${n!==1?'es':''} actualizado${n!==1?'s':''}`);
+  showToast(`Facturación ${cobAnio} importada · ${n} mes${n!==1?'es':''} actualizado${n!==1?'s':''}`);
 }
 
 // ── EXPORTAR FACTURACIÓN A PDF (ventana de impresión) ───────────
@@ -11105,7 +11226,7 @@ function cobExportarPDF(){
   if(!activos.length){ showToast('No hay datos de facturación para exportar','error'); return; }
   const suma=k=>COBRANZA_DATA.reduce((s,r)=>s+(r[k]||0),0);
   const totalGlobal=activos.reduce((s,r)=>s+tot(r),0);
-  let prev=0;
+  let prev=cobTot(cobDe(cobAnio-1)[11]);
   const filas=COBRANZA_DATA.map(r=>{
     const t=tot(r);
     const v=(t>0&&prev>0)?(t-prev)/prev*100:null;
@@ -11113,7 +11234,7 @@ function cobExportarPDF(){
     return `<tr><td>${r.mes}</td><td class="n">${fmt$(r.pp||0)}</td><td class="n">${fmt$(r.pmc||0)}</td><td class="n">${fmt$(r.ef||0)}</td><td class="n">${fmt$(r.da||0)}</td><td class="n"><b>${fmt$(t)}</b></td><td class="n">${v===null?'—':fmtPct(v)}</td></tr>`;
   }).join('');
   const hoy=new Date().toLocaleDateString('es-AR');
-  const titulo='facturacion_mensual_'+new Date().toISOString().slice(0,10);
+  const titulo='facturacion_'+cobAnio+'_'+new Date().toISOString().slice(0,10);
   const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${titulo}</title>
     <style>
       body{font-family:Arial,sans-serif;font-size:10.5pt;color:#1a1a1a;margin:0}
@@ -11129,7 +11250,7 @@ function cobExportarPDF(){
       td.n{text-align:right;font-variant-numeric:tabular-nums}
       tfoot td{font-weight:700;background:#F3F6F3;border-top:2px solid #0A6B2B}
     </style></head><body>
-    <h1>Facturación mensual</h1>
+    <h1>Facturación mensual ${cobAnio}</h1>
     <p class="sub">Generado el ${hoy}</p>
     <div class="res">
       <div><span>Facturación acumulada</span><b>${fmt$(totalGlobal)}</b></div>
@@ -11152,10 +11273,10 @@ function cobExportarPDF(){
 function cobExportarExcel(){
   function doExport(){
     const headers = ['Mes','Pronto Pago (Galicia)','Pago Mis Cuentas','Efectivo (InstiWeb)','Débito Automático','Total del mes','Var. %'];
-    let prevTotal = 0;
+    let prevTotal = cobTot(cobDe(cobAnio-1)[11]);
     const rows = COBRANZA_DATA.map((r,i) => {
       const total = (r.pp||0)+(r.pmc||0)+(r.ef||0)+(r.da||0);
-      const varPct = (i===0 || prevTotal===0) ? '' : Math.round((total-prevTotal)/prevTotal*10000)/100;
+      const varPct = (prevTotal===0 || total===0) ? '' : Math.round((total-prevTotal)/prevTotal*10000)/100;
       if(total>0) prevTotal = total;
       return [r.mes, r.pp||0, r.pmc||0, r.ef||0, r.da||0, total, varPct];
     });
@@ -11168,8 +11289,8 @@ function cobExportarExcel(){
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
     ws['!cols'] = [{wch:12},{wch:18},{wch:16},{wch:16},{wch:16},{wch:14},{wch:10}];
-    XLSX.utils.book_append_sheet(wb, ws, 'Facturación mensual');
-    XLSX.writeFile(wb, `facturacion_mensual_${new Date().toISOString().slice(0,10)}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, ws, 'Facturación '+cobAnio);
+    XLSX.writeFile(wb, `facturacion_${cobAnio}_${new Date().toISOString().slice(0,10)}.xlsx`);
     showToast('Excel exportado');
   }
   if(typeof XLSX === 'undefined'){
@@ -15817,7 +15938,7 @@ function iwComparar(P){
   const cuotaDe = (a,m)=>(a.conceptos||[]).filter(c=>c.tipo==='Cuota'&&c.mes===m).pop();
   const con = _iw.activos.filter(a=>cuotaDe(a,mesN)).length;
   _iw.hecho = (mes||'')===`${mesN} ${P[0].anio}` || (con>_iw.activos.length/2 && String(mes||'').endsWith(P[0].anio));
-  const cursan = _iw.activos; if(!_iw.hecho) _iw.activos = alumnos.filter(a=>a.estado!=='Baja'); // los ingresantes empiezan a cursar con ese cierre
+  const _yc = Number(P[0].anio), enAnio = a=>_yc<CICLO_DESDE || cicloEn(a,_yc), cursan = _iw.activos.filter(enAnio); if(!_iw.hecho) _iw.activos = alumnos.filter(a=>a.estado!=='Baja'); // los ingresantes empiezan a cursar con ese cierre
   const usados = new Set(), previos = {}, orden = IW_MESES.indexOf(mesN);
   const venia = a=>{ // última cuota y con qué descuento
     const c = (a.conceptos||[]).filter(c=>c.tipo==='Cuota'&&IW_MESES.includes(c.mes)&&!c.descripcion&&(!_iw.hecho||IW_MESES.indexOf(c.mes)<orden)).pop(); if(!c) return null;
@@ -15851,7 +15972,7 @@ function iwComparar(P){
   });
   // los que no vienen en la lista (InstiWeb no les genera a los que deben) conservan el descuento que tenían
   _iw.siguen = _iw.hecho ? [] : cursan.filter(a=>!usados.has(a.id)&&!(getBecaPctAlumno(a)>0)).map(a=>({a, ...venia(a)})).filter(v=>v.p>0);
-  _iw.F = filas; _iw.faltan = cursan.filter(a=>!usados.has(a.id) && _iw.tipos.includes(arancelTipoAlumno(a)));
+  _iw.F = filas; _iw.sinMat = _iw.hecho ? [] : filas.filter(x=>x.a&&!enAnio(x.a)&&!(esVacMat(x.a)&&Number(x.a.cicloIngreso)<=_yc)); _iw.faltan = cursan.filter(a=>!usados.has(a.id) && _iw.tipos.includes(arancelTipoAlumno(a)));
 }
 async function iwLeer(files){
   files = [...(files||[])]; if(!files.length) return; iwReset(); const err = document.getElementById('iw-error'), res = document.getElementById('iw-res');
@@ -15884,6 +16005,7 @@ function iwPintar(soloBoton){
     ${caja('La app tiene otro monto y todavía deben',F.filter(x=>x.otro==='debe'),x=>`<label class="rd-fila"><input type="checkbox" ${x.si?'checked':''} onchange="iwCambia(${x.k},this.checked)"><span>${quien(x)}<small>${det(x)} · en la app ${fmt(x.actual.monto)}</small></span><b>${fmt(x.monto)}</b></label>`,true,'rd-ama')}
     ${caja('La app tiene otro monto, pero ya está paga (no se toca)',F.filter(x=>x.otro==='pago'),x=>`<div class="rd-fila"><span>${quien(x)}<small>${det(x)} · en la app ${fmt(x.actual.monto)}</small></span><b>${fmt(x.monto)}</b></div>`,true)}
     ${caja('El nombre no es idéntico: fijate que sean la misma persona',parec,x=>`<div class="rd-fila"><span>${quien(x)}<small>En InstiWeb: ${miniEsc(x.nombre)}</small></span><b>${fmt(x.monto)}</b></div>`,true)}
+    ${caja(`InstiWeb les genera cuota y en la app no están matriculados en ${_iw.anio}: no van a recibirla`,_iw.sinMat,x=>`<div class="rd-fila"><span>${quien(x)}<small>${det(x)}</small></span><b>${fmt(x.monto)}</b></div>`,true,'rd-ama')}
     ${caja('Están en InstiWeb y no en la app',noestan,x=>`<div class="rd-fila"><span><strong>${miniEsc(x.nombre)}</strong></span><b>${fmt(x.monto)}</b></div>`,true)}
     ${caja(_iw.hecho?'Están en la app y no en la lista':'No están en la lista: siguen con el descuento que tenían',_iw.faltan,a=>`<div class="rd-fila"><span><strong>${miniEsc(a.nombre)}</strong><small>${miniEsc([a.carrera,a.anio].filter(Boolean).join(' · '))}</small></span><b>${miniEsc(a.estado)}</b></div>`,_iw.faltan.length<16)}
     ${tilde&&hay?'<p class="plan-nota">Si destildás a alguien, su cuota sale con el mismo descuento que tenía el mes anterior.</p>':''}`;
@@ -18579,7 +18701,7 @@ function mostrarPPError(msg){
       <!-- ── Saldo alumnos ── -->
       <tr>
         <td class="rm-full-concept">
-          Saldo alumnos al <strong id="rm-fecha-saldo"></strong>
+          Saldo alumnos al <strong id="rm-fecha-saldo"></strong> <button type="button" class="btn sm" id="rm-traer" style="display:none;margin-left:8px"></button>
         </td>
         <td class="rm-val-cell" id="rm-saldo-alumnos-cell" onclick="rmEditCell(this,'saldo_alumnos')">
           <span class="rm-display"></span>
@@ -18946,6 +19068,7 @@ function mostrarPPError(msg){
 .fal-h{font-size:14px;margin:16px 0 4px}.fal-lista>div{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid #EAEFEB;font-size:14px}.fal-lista>div:first-child{border-top:0}.fal-lista span{flex:1;min-width:0}.fal-lista small{display:block;font-size:13px;color:#4A564E}.fal-lista input{width:170px;height:36px;padding:0 10px;border:1px solid #C5CFC7;border-radius:8px;font:inherit;font-size:14px}.fal-lista input.mal{border-color:#B42318;background:#fdf0ee}
 @media(max-width:600px){.aum-tabla th:nth-child(2),.aum-tabla td:nth-child(2),.aum-tabla th:nth-child(5),.aum-tabla td:nth-child(5){display:none}.fal-lista>div{flex-wrap:wrap}.fal-lista span{flex-basis:100%}.fal-lista input{flex:1;min-width:130px;font-size:16px}}
 #ac-lista{max-height:min(380px,50vh);overflow:auto;border-top:1px solid #DDE4DE}#ac-lista>button,#ac-lista>.ac-no{display:flex;align-items:center;gap:10px;width:100%;padding:10px 8px;border:0;border-bottom:1px solid #EAEFEB;background:none;font:inherit;font-size:14px;color:inherit;text-align:left}#ac-lista>button{cursor:pointer}#ac-lista>button:hover,#ac-lista>button:focus-visible{background:#f0f8f0}#ac-lista span{flex:1;min-width:0}#ac-lista small{display:block;font-size:13px;color:#4A564E}#ac-lista b{color:#B42318;white-space:nowrap}#ac-lista .ac-no{color:#5B675F}#ac-lista em{font-size:13px;font-style:normal}
+.cob-anio{margin-left:10px;height:36px;padding:0 10px;border:1px solid #C5CFC7;border-radius:8px;background:#fff;font:inherit;font-size:15px;font-weight:600;vertical-align:middle;cursor:pointer}
 .rd-soltar{display:flex;flex-direction:column;align-items:center;gap:4px;border:2px dashed #c9d3ca;border-radius:12px;padding:26px;margin-top:14px;cursor:pointer}.rd-soltar:hover,.rd-soltar.sobre,.rd-soltar:focus-visible{border-color:#0A6B2B;background:#f0f8f0}.rd-soltar i{font-size:28px;margin:0;color:#0A6B2B}.rd-soltar small{color:#4A564E;font-size:13px}.rd-error{background:#fdf0ee;border:1px solid #e6b3aa;color:#8E1B10;border-radius:8px;padding:10px 12px;font-size:14px;margin-top:12px}.rd-cab{font-size:14px;margin:0 0 10px}.rd-aviso{background:#fff8e6;border:1px solid #ecd28a;color:#6b4e00;border-radius:8px;padding:9px 12px;font-size:14px;margin:0 0 10px}
 .rd-total{border:1px solid #DDE4DE;border-radius:10px;padding:4px 14px;margin-bottom:12px;font-size:14px}.rd-total>div{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #EAEFEB}.rd-total>div>span{flex:1}.rd-total i{font-style:normal;color:#4A564E;min-width:34px;text-align:right}.rd-total b{min-width:130px;text-align:right}.rd-total .rd-t{font-weight:700}.rd-total .rd-falta{color:#8a5a00;border-bottom:0}.rd-cierra{color:#0A6B2B;font-weight:600;font-size:14px;margin:9px 0}
 .rd-caja{border:1px solid #DDE4DE;border-radius:10px;margin-bottom:8px;font-size:14px}.rd-caja summary{cursor:pointer;padding:10px 14px;font-weight:600}.rd-caja summary b{color:#4A564E;font-weight:500;margin-left:4px}.rd-caja summary span{float:right;font-weight:600}.rd-caja>div{max-height:300px;overflow:auto;border-top:1px solid #EAEFEB}.rd-ama{border-color:#ecd28a}.rd-ama>summary{background:#fff8e6;border-radius:10px}
@@ -20275,6 +20398,9 @@ function renderResumenMensual(){
 
   // Valores de celda
   rmSetCell('rm-saldo-alumnos-cell', V.saldo_alumnos);
+  { const y = Number(V.clave.slice(0,4)), b = document.getElementById('rm-traer'), esteMes = V.clave===rmMesDeHoy() || V.clave===_ymMas(rmMesDeHoy(),-1);
+    const t = y<cicloCalendario() ? 0 : _r2(alumnos.filter(a=>enCiclo(a,y)).reduce((x,a)=>x+cicloDeuda(a,y),0)), ver = esteMes && t>0 && Math.abs(t-V.saldo_alumnos)>0.009;
+    b.style.display = ver ? '' : 'none'; b.textContent = `Traer deuda ${y}: ${fmt(t)}`; b.onclick = ()=>rmGuardar('saldo_alumnos', t); }
   rmSetCell('rm-arancel-mensual-cell', V.arancel_mensual);
   rmSetCell('rm-arancel-pef-cell', V.arancel_pef);
   rmSetCell('rm-cc-cell', V.cuenta_corriente);
@@ -20449,7 +20575,7 @@ function anioSnapshot(){
     mes,
     cajaMovimientos: JSON.parse(JSON.stringify(cajaMovimientos)),
     concData: JSON.parse(JSON.stringify(concData||{})),
-    cobranza: JSON.parse(JSON.stringify(COBRANZA_DATA||[])),
+    cobranza: JSON.parse(JSON.stringify(cobDe((String(mes||'').match(/20\d\d/)||[cobAnioHoy()])[0]))),
     stats: {
       totalActivos: alumnos.filter(a=>a.estado!=='Baja'&&!esFuturo(a)).length,
       alDia: alumnos.filter(a=>a.estado==='Al día').length,
@@ -20496,10 +20622,10 @@ async function anioEliminar(){
 function renderAnios(){
   // Header: año activo
   document.getElementById('anio-activo-label').textContent = mes||'—';
-  const activos = alumnos.filter(a=>a.estado!=='Baja'&&!esFuturo(a));
+  const activos = alumnos.filter(enCurso);
   const deuda = activos.reduce((s,a)=>s+(a.deuda||0),0);
   document.getElementById('anio-activo-sub').textContent =
-    `${activos.length} alumnos activos · ${alumnos.filter(a=>a.estado==='Al día').length} al día · ${alumnos.filter(a=>a.estado==='Debe').length} con deuda · Deuda total: ${fmt(deuda)}`;
+    `${activos.length} alumnos activos · ${activos.filter(a=>!(a.deuda>0)).length} al día · ${activos.filter(a=>a.deuda>0).length} con deuda · Deuda total: ${fmt(deuda)}`;
 
   const lista = aniosCargar();
   const cont = document.getElementById('anios-lista');
@@ -23052,6 +23178,7 @@ function bonosPrint(){
     'iscm_caja_v1',
     'iscm_caja_hist_v1',
     'iscm_cobranza',
+    'iscm_cobranza_anios_v1',
     'iscm_conciliacion_v1',
     'iscm_conc_tasas_v1',
     'iscm_debitos_v1',
