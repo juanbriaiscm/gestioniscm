@@ -1806,7 +1806,7 @@ body{background:#F3F6F3;color:var(--tinta);line-height:1.45;font-variant-numeric
 .dd-item{border-radius:8px;padding:9px 12px}.dd-item:hover{background:#F0F4F1}.dd-item.active{background:var(--verde-suave);color:#0A5A25}
 /* ancho y títulos */
 .main{max-width:1600px;padding:20px 24px 0}
-#tab-becas,#tab-acuerdos,#tab-proveedores,#tab-conciliacion,#tab-presupuestos,#tab-debitos,#tab-bonos,#tab-impexp-global,#tab-resumen-mensual,#tab-anios,#tab-agenda,#tab-asistencias{max-width:1600px;margin:0 auto;padding:0 24px 24px}
+#tab-becas,#tab-acuerdos,#tab-proveedores,#tab-conciliacion,#tab-presupuestos,#tab-debitos,#tab-bonos,#tab-impexp-global,#tab-resumen-mensual,#tab-anios,#tab-asistencias{max-width:1600px;margin:0 auto;padding:0 24px 24px}
 .main>[id^="tab-"]{padding-left:0!important;padding-right:0!important}
 .page-head{margin:0 0 14px}
 .page-title{font-size:22px;letter-spacing:-.01em;gap:10px}
@@ -1930,7 +1930,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
  .subnav{box-shadow:none}
  body{padding-bottom:70px}
  .main{padding:14px 14px 0}
- #tab-becas,#tab-acuerdos,#tab-proveedores,#tab-conciliacion,#tab-presupuestos,#tab-debitos,#tab-bonos,#tab-impexp-global,#tab-resumen-mensual,#tab-anios,#tab-agenda,#tab-asistencias{padding-left:14px;padding-right:14px}
+ #tab-becas,#tab-acuerdos,#tab-proveedores,#tab-conciliacion,#tab-presupuestos,#tab-debitos,#tab-bonos,#tab-impexp-global,#tab-resumen-mensual,#tab-anios,#tab-asistencias{padding-left:14px;padding-right:14px}
  #stats-row{grid-template-columns:1fr 1fr;row-gap:10px;padding:12px 4px}#stats-row .stat{padding:0 12px}#stats-row .stat:nth-child(3){box-shadow:none}
  #stats-row .stat-value{font-size:19px}
  .stats-row-secondary{padding:10px 16px;gap:4px 18px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
@@ -2053,7 +2053,6 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
         <button class="tab tab-group-btn" id="nav-dashboard" onclick="ddToggle('dd-general',event)"><i class="ti ti-layout-dashboard"></i>General</button>
         <div class="tab-dropdown" id="dd-general">
           <button class="dd-item" id="nav-dd-dashboard" onclick="switchTab('dashboard',this)"><i class="ti ti-layout-dashboard"></i>Resumen</button>
-          <button class="dd-item" id="nav-dd-agenda" onclick="switchTab('agenda',this)"><i class="ti ti-calendar-event"></i>Agenda</button>
           <button class="dd-item" id="nav-dd-indicadores" onclick="switchTab('indicadores',this)"><i class="ti ti-chart-bar"></i>Indicadores</button>
           <button class="dd-item" id="nav-dd-anios" onclick="switchTab('anios',this)"><i class="ti ti-calendar"></i>Años</button>
           <button class="dd-item" id="nav-dd-resumen-mensual" onclick="switchTab('resumen-mensual',this)"><i class="ti ti-calendar-stats"></i>Resumen Mensual</button>
@@ -2114,7 +2113,22 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
 
   <!-- TAB DASHBOARD (Resumen) -->
   <div id="tab-dashboard">
-    <div id="dash-agenda"></div>
+    <div id="dash-agenda">
+  <div id="ag-widget">
+  <div class="ag-barra">
+    <button class="btn" onclick="agMover(-1)" aria-label="Mes anterior"><i class="ti ti-chevron-left" style="margin:0"></i></button>
+    <h3 id="ag-titulo" aria-live="polite"></h3>
+    <button class="btn" onclick="agMover(1)" aria-label="Mes siguiente"><i class="ti ti-chevron-right" style="margin:0"></i></button>
+    <button class="btn" onclick="agHoy()">Hoy</button>
+    <div class="ag-filtros">
+      <label class="ag-propia"><input type="checkbox" id="ag-f-propia" checked onchange="renderAgenda()"><span class="ag-punto"></span>Mis tareas</label>
+      <label class="ag-factura"><input type="checkbox" id="ag-f-factura" checked onchange="renderAgenda()"><span class="ag-punto"></span>Facturas</label>
+      <label class="ag-acuerdo"><input type="checkbox" id="ag-f-acuerdo" checked onchange="renderAgenda()"><span class="ag-punto"></span>Acuerdos</label>
+    </div>
+  </div>
+  <div class="ag-cuerpo"><div><div class="ag-mes" id="ag-mes"></div><div id="ag-avisos"></div></div><div class="ag-lado" id="ag-lado"></div></div>
+  </div>
+    </div>
     <div id="dash-content"></div>
   </div>
 
@@ -4290,6 +4304,7 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
     </div>
     <div id="historial-resumen" style="background:#F7FAF7;border-radius:6px;padding:10px 14px;margin-top:12px;font-size:14px"></div>
     <div class="modal-actions" style="margin-top:14px">
+      <button class="btn" id="hist-agregar-deuda"><i class="ti ti-plus"></i>Agregar deuda</button>
       <button class="btn" onclick="document.getElementById('modal-historial-pagos').style.display='none'">Cerrar</button>
     </div>
   </div>
@@ -4792,8 +4807,10 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
     <div class="info-box" id="pago-info"></div>
 
     <!-- Conceptos pendientes -->
+    <div class="solo-pago">
     <div class="section-divider"><span>Conceptos pendientes</span></div>
     <div class="concepto-list" id="pago-concepto-list"></div>
+    </div>
 
     <!-- Formulario agregar/saldar concepto -->
     <div class="section-divider"><span>Concepto</span></div>
@@ -4835,6 +4852,7 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
     </div>
 
     <!-- Registrar pago -->
+    <div class="solo-pago">
     <div class="section-divider"><span>Registrar pago</span></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <div class="field">
@@ -4876,9 +4894,10 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
       </label>
     </div>
 
+    </div>
     <div class="modal-actions">
-      <button class="btn" onclick="closeModal('modal-pago')">Cancelar</button>
-      <button class="btn success" onclick="confirmarPago()"><i class="ti ti-check"></i>Confirmar pago</button>
+      <button class="btn" onclick="closeModal('modal-pago')">Cerrar</button>
+      <button class="btn success solo-pago" onclick="confirmarPago()"><i class="ti ti-check"></i>Confirmar pago</button>
     </div>
   </div>
 </div>
@@ -5392,7 +5411,7 @@ function sortAlumnos(){
 
 function conceptoLabel(c){
   if(c.tipo==='Cuota'){
-    let label = 'Cuota ' + c.mes;
+    let label = 'Cuota' + (c.mes||c.descripcion ? ' '+(c.mes||c.descripcion) : '');
     if(c.descuento>0 && c.montoOriginal){
       label += ` (${fmt(c.montoOriginal)} − ${fmt(c.descuento)} a favor)`;
     }
@@ -5557,7 +5576,7 @@ function renderTable(){
       <td style="max-width:240px"><div class="${a.deuda>0?'monto-deuda':'monto-ok'}">${a.deuda>0?fmt(a.deuda):'Sin deuda'}</div><div class="deuda-conceptos">${tagsHtml}</div></td>
       <td class="num">${fmt(a.cuota)}</td>
       <td class="acciones">
-        <button class="btn ${a.deuda>0?'primary':'suave'} sm" onclick="openPago(${a.id})" title="Deuda y pagos de ${miniEsc(a.nombre)}"><i class="ti ti-${a.deuda>0?'cash':'receipt'}"></i>${a.deuda>0?'Registrar pago':'Ver pagos'}</button>
+        <button class="btn ${a.deuda>0?'primary':'suave'} sm" onclick="${a.deuda>0?'openPago':'abrirHistorialPagos'}(${a.id})" title="${a.deuda>0?'Deuda y pagos':'Pagos'} de ${miniEsc(a.nombre)}"><i class="ti ti-${a.deuda>0?'cash':'receipt'}"></i>${a.deuda>0?'Registrar pago':'Ver pagos'}</button>
         <button type="button" class="btn sm icon-only" onclick="abrirMenuAlumno(${a.id},this,event)" title="Más acciones" aria-label="Más acciones"><i class="ti ti-dots-vertical"></i></button>
       </td>
     </tr>`;
@@ -5893,7 +5912,7 @@ function switchTab(tab, el){
   if(ddEl) ddEl.classList.add('active');
   // Marcar el grupo padre como activo
   const groups = {
-    'dashboard':'nav-dashboard','agenda':'nav-dashboard','indicadores':'nav-dashboard','anios':'nav-dashboard','resumen-mensual':'nav-dashboard',
+    'dashboard':'nav-dashboard','indicadores':'nav-dashboard','anios':'nav-dashboard','resumen-mensual':'nav-dashboard',
     'alumnos':'nav-alumnos-group','inactivos':'nav-alumnos-group','resumen':'nav-alumnos-group',
     'becas':'nav-alumnos-group','asistencias':'nav-alumnos-group','acuerdos':'nav-alumnos-group',
     'aranceles':'nav-finanzas-group','cobranza':'nav-finanzas-group','caja':'nav-finanzas-group','conciliacion':'nav-finanzas-group',
@@ -5905,7 +5924,7 @@ function switchTab(tab, el){
   // Cerrar todos los dropdowns
   document.querySelectorAll('.tab-dropdown').forEach(d=>d.classList.remove('open'));
   // Mostrar/ocultar tabs
-  const tabs = ['dashboard','agenda','indicadores','alumnos','inactivos','resumen','aranceles','cobranza',
+  const tabs = ['dashboard','indicadores','alumnos','inactivos','resumen','aranceles','cobranza',
     'caja','acuerdos','becas','proveedores','presupuestos','conciliacion',
     'resumen-mensual','anios','asistencias','bonos','debitos','impexp-global'];
   tabs.forEach(t=>{
@@ -5934,7 +5953,6 @@ function switchTab(tab, el){
   if(tab==='inactivos'){ buildInactivosCarreraFilter(); renderInactivosStats(); renderInactivos(); }
   if(tab==='resumen-mensual') renderResumenMensual();
   if(tab==='anios') renderAnios();
-  if(tab==='agenda') renderAgenda();
   if(tab==='debitos') debInit();
   if(tab==='asistencias') asistInit();
   if(tab==='bonos'){ bonosInit(); if(typeof bpProfesInit==='function') bpProfesInit(); }
@@ -7437,7 +7455,8 @@ function abrirMenuAlumno(id, btn, ev){
   m.className = 'alu-menu';
   m._for = btn;
   m.innerHTML = `
-    <button type="button" data-act="hist"><i class="ti ti-history"></i>Historial de pagos</button>
+    <button type="button" data-act="deuda"><i class="ti ti-plus"></i>Agregar deuda</button>
+    ${a.deuda>0?'<button type="button" data-act="hist"><i class="ti ti-history"></i>Ver pagos</button>':''}
     <button type="button" data-act="edit"><i class="ti ti-edit"></i>Editar alumno</button>
     <button type="button" data-act="obs"><i class="ti ti-note"></i>${a.observaciones?'Editar observación':'Agregar observación'}</button>
     <div class="alu-menu-sep"></div>
@@ -7454,6 +7473,7 @@ function abrirMenuAlumno(id, btn, ev){
     const act = b.dataset.act;
     cerrarMenuAlumno();
     if(act==='hist') abrirHistorialPagos(id);
+    else if(act==='deuda') openAgregarDeuda(id);
     else if(act==='edit') openEdit(id);
     else if(act==='obs') editarObs(id);
     else if(act==='del') eliminarAlumno(id);
@@ -8463,7 +8483,16 @@ function toggleMesField(){
   const tipo = document.getElementById('nuevo-tipo').value;
   document.getElementById('mes-field').style.display = tipo==='Cuota'?'block':'none';
 }
+// Misma ventana que "Registrar pago"; si el alumno no debe nada, muestra solo la parte de agregar la deuda
+function openAgregarDeuda(id){
+  const a = alumnos.find(x=>x.id===id); if(!a) return;
+  document.getElementById('modal-historial-pagos').style.display = 'none';
+  openPago(id);
+  document.getElementById('pago-title').textContent = 'Agregar deuda – '+a.nombre;
+  document.getElementById('modal-pago').classList.toggle('solo-deuda', !(a.conceptos||[]).some(c=>!c.pagado) && !(a.deuda>0));
+}
 function openPago(id){
+  document.getElementById('modal-pago').classList.remove('solo-deuda');
   pagoId=id;
   const a=alumnos.find(x=>x.id===id);
   document.getElementById('pago-title').textContent='Deuda y pagos – '+a.nombre;
@@ -8631,6 +8660,7 @@ function agregarConcepto(){
   const monto = parseFloat(document.getElementById('nuevo-monto').value)||0;
   if(monto<=0){alert('Ingresá un monto válido');return;}
   if(!a.conceptos) a.conceptos=[];
+  if(mes_c && a.conceptos.some(c=>c.tipo==='Cuota' && c.pagado && c.mes===mes_c) && !confirm(`${a.nombre} ya tiene pagada la cuota de ${mes_c}.\n\n¿Agregar otra igual?`)) return;
   const nuevo = {tipo, pagado:false, monto};
   if(mes_c) nuevo.mes=mes_c;
   if(desc) nuevo.descripcion=desc;
@@ -8648,6 +8678,8 @@ function agregarConcepto(){
   a.conceptos.push(nuevo);
   recalcDeuda(a);
   save();
+  document.getElementById('modal-pago').classList.remove('solo-deuda');
+  showToast('Deuda agregada: '+conceptoLabel(nuevo)+' '+fmt(monto));
   renderConceptoList(a);
   renderSaldarCheckboxes(a);
   actualizarInfoPago(a);
@@ -10413,6 +10445,7 @@ function abrirHistorialPagos(id){
   if(!a){ showToast('Alumno no encontrado','error'); return; }
 
   document.getElementById('historial-alumno-nombre').textContent = a.nombre;
+  { const b = document.getElementById('hist-agregar-deuda'); b.style.display = a.estado==='Baja'?'none':''; b.onclick = ()=>openAgregarDeuda(id); }
   document.getElementById('historial-alumno-info').textContent =
     a.carrera+' · '+a.anio+' · Cuota: '+fmt(a.cuota)+' · Deuda actual: '+fmt(a.deuda);
 
@@ -17727,28 +17760,7 @@ function mostrarPPError(msg){
 #cambio-ok{color:#0A7A2F;font-size:13px;min-height:16px;margin-top:4px;display:none}
 </style>
 
-<!-- TAB AGENDA -->
-<div id="tab-agenda" style="display:none">
-  <div class="page-head">
-    <div><h2 class="page-title"><i class="ti ti-calendar-event"></i>Agenda</h2>
-      <p style="font-size:13px;color:#5B675F;margin:4px 0 0">Las facturas y los acuerdos aparecen solos. Vos agregás tus tareas.</p></div>
-    <button class="btn primary" onclick="agAbrir()"><i class="ti ti-plus"></i>Agregar tarea</button>
-  </div>
-  <div id="ag-widget">
-  <div class="ag-barra">
-    <button class="btn" onclick="agMover(-1)" aria-label="Mes anterior"><i class="ti ti-chevron-left" style="margin:0"></i></button>
-    <h3 id="ag-titulo" aria-live="polite"></h3>
-    <button class="btn" onclick="agMover(1)" aria-label="Mes siguiente"><i class="ti ti-chevron-right" style="margin:0"></i></button>
-    <button class="btn" onclick="agHoy()">Hoy</button>
-    <div class="ag-filtros">
-      <label class="ag-propia"><input type="checkbox" id="ag-f-propia" checked onchange="renderAgenda()"><span class="ag-punto"></span>Mis tareas</label>
-      <label class="ag-factura"><input type="checkbox" id="ag-f-factura" checked onchange="renderAgenda()"><span class="ag-punto"></span>Facturas</label>
-      <label class="ag-acuerdo"><input type="checkbox" id="ag-f-acuerdo" checked onchange="renderAgenda()"><span class="ag-punto"></span>Acuerdos</label>
-    </div>
-  </div>
-  <div class="ag-cuerpo"><div><div class="ag-mes" id="ag-mes"></div><div id="ag-avisos"></div></div><div class="ag-lado" id="ag-lado"></div></div>
-  </div>
-</div>
+<!-- MODAL tarea del calendario -->
 <div class="overlay" id="modal-agenda">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ag-m-titulo" style="max-width:460px">
     <h2 id="ag-m-titulo">Agregar tarea</h2>
@@ -18117,6 +18129,7 @@ function mostrarPPError(msg){
 </div>
 
 <style>
+#modal-pago.solo-deuda .solo-pago{display:none}
 .bk-dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 12px}
 .bk-quienes{border:1px solid #DDE4DE;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:14px}.bk-quienes summary{cursor:pointer;font-weight:600}
 #bk-quienes{max-height:130px;overflow-y:auto;margin-top:6px;color:#4A564E;line-height:1.6}
@@ -19108,16 +19121,16 @@ let _agenda = [], _agLista = false, _agMes = null, _agSel = null, _agEdit = null
   await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); });
   if(!window._fb) return;
   const poner = d=>{ _agenda = (Array.isArray(d)?d:[]).filter(e=>e&&e.id&&/^\d{4}-\d{2}-\d{2}$/.test(e.fecha||'')); _agLista = true;
-    if(tabActual==='agenda') renderAgenda(); else if(tabActual==='dashboard' && sesionActual && alumnos.length) renderDashboard(); };
+    if(tabActual==='dashboard' && sesionActual && alumnos.length) renderDashboard(); };
   // Hasta no haber leído la nube no se deja guardar: así nunca se pisa lo que ya había
   const leer = async ()=>{ try{ poner(await window._fb.get(AGENDA_KEY)); window._fb.listen(AGENDA_KEY, poner); }catch(e){ setTimeout(leer, 15000); } };
   leer();
 })();
 async function agSave(){
   try{ await window._fb.set(AGENDA_KEY, _agenda); }
-  catch(e){ showToast('La agenda todavía no se guardó en la nube. Revisá la conexión y no cierres la app.','error',7000); }
+  catch(e){ showToast('La tarea todavía no se guardó en la nube. Revisá la conexión y no cierres la app.','error',7000); }
 }
-function agPuede(){ if(_agLista) return true; showToast('Todavía no se pudo leer la agenda de la nube. Probá en unos segundos.','error'); return false; }
+function agPuede(){ if(_agLista) return true; showToast('Todavía no se pudo leer el calendario de la nube. Probá en unos segundos.','error'); return false; }
 const agYmd = d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const agDate = s=>new Date(s+'T00:00:00');
 const agMas = (s,n)=>{ const d = agDate(s); d.setDate(d.getDate()+n); return agYmd(d); };
@@ -19142,7 +19155,6 @@ function agFechas(e, desde, hasta){
 function agPropias(desde, hasta){
   return _agenda.flatMap(e=>agFechas(e,desde,hasta).map(f=>({tipo:'propia',fecha:f,titulo:e.titulo,sub:e.nota||'',ref:e.id,repite:e.repite,hecho:(e.hechas||[]).includes(f)})));
 }
-function agendaPendientes(){ const hoy = agYmd(new Date()); return agPropias(agMas(hoy,-60),hoy).filter(x=>!x.hecho); }
 function agItems(desde, hasta){
   const ver = t=>document.getElementById('ag-f-'+t).checked, L = [], ok = f=>/^\d{4}-\d{2}-\d{2}$/.test(f||'')&&f>=desde&&f<=hasta;
   if(ver('propia')) L.push(...agPropias(desde,hasta));
@@ -19155,8 +19167,6 @@ function agMover(n){ const [y,m] = _agMes.split('-').map(Number); const d = new 
 function agHoy(){ _agSel = agYmd(new Date()); _agMes = _agSel.slice(0,7); renderAgenda(); }
 function agElegir(f){ _agSel = f; _agMes = f.slice(0,7); renderAgenda(); document.querySelector(`#ag-mes [data-f="${f}"]`)?.focus({preventScroll:true}); }
 function renderAgenda(){
-  const enResumen = tabActual==='dashboard', casa = document.getElementById(enResumen?'dash-agenda':'tab-agenda'), w = document.getElementById('ag-widget');
-  if(w.parentElement!==casa) casa.appendChild(w);
   const hoy = agYmd(new Date());
   if(!_agMes){ _agMes = hoy.slice(0,7); _agSel = hoy; }
   const [y,m] = _agMes.split('-').map(Number), primero = new Date(y,m-1,1), corr = (primero.getDay()+6)%7;
@@ -19182,7 +19192,7 @@ function renderAgenda(){
     caja(_agSel===hoy?'Hoy':ds.toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long'}).replace(/^./,c=>c.toUpperCase()), dia, false, 'No hay nada para este día.', `<button class="btn sm" onclick="agAbrir()"><i class="ti ti-plus"></i>Agregar</button>`)
     + (venc.length?caja(`<span style="color:#B42318">Atrasado (${venc.length})</span>`, venc, true, ''):'')
     + caja('Próximos 7 días', prox, true, 'Nada para los próximos 7 días.');
-  document.getElementById('ag-avisos').innerHTML = enResumen ? (window._dashAvisos||'') : '';
+  document.getElementById('ag-avisos').innerHTML = window._dashAvisos||'';
 }
 function agIr(i){
   const x = window._agFilas[i]; if(!x) return;
