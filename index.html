@@ -5680,7 +5680,7 @@ function uiProvMenu(id,btn,event){
   const oculto=provOcultos.has(id);
   if(p.pagado==='SI') add('Marcar como no pagada','ti-arrow-back-up',()=>provCambiarPago(id,false));
   else add('Marcar como pagada hoy','ti-check',()=>provCambiarPago(id,true));
-  { const k = provClave(p.nombre), fijo = provEsFijo(k, provGrupos().get(k), agYmd(new Date()).slice(0,7)); add(fijo?'No avisar si falta un mes':'Avisar si falta un mes', fijo?'ti-bell-off':'ti-bell', ()=>provFijoCambiar(p.nombre, !fijo)); }
+  { const k = provClave(p.nombre), fijo = provEsFijo(k, provFijosGrupos().get(k), agYmd(new Date()).slice(0,7)); add(fijo?'No avisar si falta un mes':'Avisar si falta un mes', fijo?'ti-bell-off':'ti-bell', ()=>provFijoCambiar(p.nombre, !fijo)); }
   add(oculto?'Mostrar factura':'Ocultar factura',oculto?'ti-eye':'ti-eye-off',()=>oculto?mostrarFila(id):ocultarFila(id));
   add('Eliminar factura','ti-trash',()=>eliminarProv(id),true);document.body.append(m);
   const r=btn.getBoundingClientRect();m.style.left=Math.max(8,Math.min(r.right-m.offsetWidth,innerWidth-m.offsetWidth-8))+'px';m.style.top=Math.max(8,Math.min(r.bottom+4,innerHeight-m.offsetHeight-8))+'px';
@@ -13489,7 +13489,7 @@ function provAlLlegarLista(data){
   provBase = provMapaBase(data);
   provGuardarBase(data, null);
   provGuardarLocal();
-  renderProveedores();
+  renderProveedores(); dashRefrescarSiVisible();
   if(provHayPendiente()) provSyncSoon(500);
 }
 function provAlLlegarOcultos(data){
@@ -13499,7 +13499,7 @@ function provAlLlegarOcultos(data){
   provBaseOcultos = new Set(data);
   provGuardarBase(null, provBaseOcultos);
   provGuardarLocal();
-  renderProveedores();
+  renderProveedores(); dashRefrescarSiVisible();
   if(provHayPendiente()) provSyncSoon(500);
 }
 
@@ -14364,6 +14364,7 @@ function guardarProveedor(){
   };
   if(entry.nFactura || entry.linkFactura) entry.facturaEnviada = 'SI';
   if(original && original.pagoExtracto) entry.pagoExtracto = original.pagoExtracto;
+  if(!original || original.fechaVencimiento!==entry.fechaVencimiento){ const n = provAnioDudoso(entry); if(n && confirm(`El vencimiento quedó ${fmtFecha(entry.fechaVencimiento)}, hace casi un año.\n\n¿Lo cambio a ${fmtFecha(n)}?`)) entry.fechaVencimiento = n; }
   // "Esperando factura" se mantiene hasta que se cargue el N° de factura, se marque la factura recibida o se pague
   if(original && original.esperando && !entry.nFactura && entry.facturaEnviada!=='SI' && entry.pagado!=='SI') entry.esperando = true;
   let recreada = false;
@@ -18653,6 +18654,7 @@ function mostrarPPError(msg){
 .ag-it{display:block;font-size:12px;line-height:1.35;border-radius:4px;padding:1px 5px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:color-mix(in srgb,var(--ac) 12%,#fff);color:var(--ac)}
 .ag-it.hecho{text-decoration:line-through;opacity:.6}.ag-mas{font-size:12px;color:#4A564E;margin-top:2px}
 .ag-factura,.ag-fijo{--ac:#94420A}.ag-it.ag-fijo{background:#fff;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 45%,#fff)}.ag-fijo .ag-punto{background:#fff;box-shadow:inset 0 0 0 2px var(--ac)}
+.ag-anio{font-weight:600;text-decoration:underline}
 .ag-no{background:none;border:0;padding:2px 0;font:inherit;font-size:13px;color:#4A564E;cursor:pointer;white-space:nowrap}.ag-no:hover{text-decoration:underline}
 .ag-dia.feriado:not(.hoy) .ag-num{color:#B42318;font-weight:700}.ag-dia.feriado{background:#fff8f8}.ag-fer{font-size:12px;color:#B42318;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}.ag-esfer{color:#B42318;font-weight:600;font-size:14px}
 .ag-dia.sobre{background:#d4edda!important;box-shadow:inset 0 0 0 2px #0A6B2B}[data-arr]{cursor:grab}
@@ -19674,9 +19676,21 @@ let _provFijos = {si:[], no:[], saltar:[]}, _provFijosListo = false;
 function provFijosGuardar(){ window._fb.set(PROV_FIJOS_KEY, _provFijos).catch(()=>showToast('No se guardó en la nube. Revisá la conexión.','error',6000)); }
 function provFijosPuede(){ if(_provFijosListo) return true; showToast('Todavía no se pudo leer de la nube. Probá en unos segundos.','error'); return false; }
 const _ymMas = (ym,n)=>{ const [y,m] = ym.split('-').map(Number); return agYmd(new Date(y,m-1+n,1)).slice(0,7); };
-function provGrupos(){
+// Impaga y vencida hace casi un año (lo típico al cargar enero en diciembre): devuelve la fecha con el año siguiente
+function provAnioDudoso(p){
+  const f = p.fechaVencimiento||'', hoy = agYmd(new Date());
+  if(p.pagado==='SI' || !/^\d{4}-\d{2}-\d{2}$/.test(f) || f>=agMas(hoy,-290)) return '';
+  const n = agYmd(new Date(Number(f.slice(0,4))+1, Number(f.slice(5,7))-1, Number(f.slice(8,10))));
+  return n>=agMas(hoy,-31) ? n : '';
+}
+function provCorregirAnio(id){
+  const i = proveedores.findIndex(p=>p.id===id); if(i<0) return; const n = provAnioDudoso(proveedores[i]); if(!n) return;
+  const antes = proveedores[i].fechaVencimiento; proveedores[i] = {...proveedores[i], fechaVencimiento:n}; saveProv(); renderProveedores(); dashRefrescarSiVisible();
+  mostrarDeshacer(`${proveedores[i].nombre}: ahora vence el ${fmtFecha(n)}`, ()=>{ const k = proveedores.findIndex(p=>p.id===id); if(k<0 || proveedores[k].fechaVencimiento!==n) return; proveedores[k] = {...proveedores[k], fechaVencimiento:antes}; saveProv(); renderProveedores(); dashRefrescarSiVisible(); });
+}
+function provFijosGrupos(){
   const G = new Map();
-  proveedores.forEach(p=>{ const f = p.fechaVencimiento||p.fechaPago, k = provClave(p.nombre); if(!k || !provYM(f)) return; if(!G.has(k)) G.set(k,[]); G.get(k).push({f, ym:provYM(f), p}); });
+  proveedores.forEach(p=>{ const f = provAnioDudoso(p)||p.fechaVencimiento||p.fechaPago, k = provClave(p.nombre); if(!k || !provYM(f)) return; if(!G.has(k)) G.set(k,[]); G.get(k).push({f, ym:provYM(f), p}); });
   return G;
 }
 function provEsFijo(k, regs, ym){
@@ -19684,15 +19698,22 @@ function provEsFijo(k, regs, ym){
   const m = new Set((regs||[]).map(r=>r.ym)); return [1,2,3,4].filter(n=>m.has(_ymMas(ym,-n))).length>=3;
 }
 function provFijosItems(){ // lo que falta de este mes y del que viene
-  const hoy = agYmd(new Date()), out = [];
+  const hoy = agYmd(new Date()), out = [], usadas = new Set();
   if(!_provFijosListo) return out;
-  const G = provGrupos();
+  const G = provFijosGrupos();
   [hoy.slice(0,7), _ymMas(hoy.slice(0,7),1)].forEach(ym=>G.forEach((regs,k)=>{
     const del = regs.filter(r=>r.ym===ym);
     if(del.length){ del.filter(r=>r.p.esperando && r.p.pagado!=='SI' && !provOcultos.has(r.p.id)).forEach(r=>out.push({tipo:'fijo',fecha:r.f,titulo:r.p.nombre,sub:'Esperando factura',id:r.p.id})); return; }
     if(!provEsFijo(k, regs, ym) || _provFijos.saltar.includes(k+'|'+ym)) return;
-    const ult = [...regs].sort((a,b)=>b.f.localeCompare(a.f)), dias = ult.slice(0,6).map(r=>Number(r.f.slice(8,10))).sort((a,b)=>a-b), dia = dias[Math.floor(dias.length/2)], [y,m] = ym.split('-').map(Number);
+    // el día sale de las últimas 4 facturas
+    const ult = [...regs].sort((a,b)=>b.f.localeCompare(a.f)), dias = ult.slice(0,4).map(r=>Number(r.f.slice(8,10))).sort((a,b)=>a-b), dia = dias[Math.floor((dias.length-1)/2)], [y,m] = ym.split('-').map(Number);
     const fecha = ym+'-'+String(Math.min(dia,new Date(y,m,0).getDate())).padStart(2,'0'), p = ult[0].p;
+    // si ya está cargada pero cae justo en el mes de al lado, o con el nombre un poco distinto, vale la cargada
+    if(regs.some(r=>r.f>=agMas(fecha,-10) && r.f<=agMas(fecha,10))) return;
+    const tk = k.split(' '); if([...G].some(([k2,R2])=>{ if(k2===k) return false; const t2 = k2.split(' '), [ch,gr] = tk.length<t2.length ? [tk,t2] : [t2,tk]; return ch.every(x=>gr.includes(x)) && R2.some(r=>r.ym===ym); })) return;
+    // cargada sin fecha de vencimiento: se muestra la cargada, en el día de siempre
+    const sf = proveedores.find(q=>q.pagado!=='SI' && !q.fechaVencimiento && !provOcultos.has(q.id) && provClave(q.nombre)===k && !usadas.has(q.id));
+    if(sf){ usadas.add(sf.id); out.push(sf.esperando ? {tipo:'fijo',fecha,titulo:sf.nombre,sub:'Esperando factura',id:sf.id} : {tipo:'factura',fecha,titulo:sf.nombre,sub:'Sin fecha de vencimiento cargada',monto:sf.precio,ref:sf.id}); return; }
     out.push({tipo:'fijo',fecha,titulo:p.nombre,sub:(fecha<=hoy?'Falta la factura de este mes':'Suele vencer cerca de este día')+(p.precio?' · la última fue de '+fmt(p.precio):''),clave:k,ym});
   }));
   return out;
@@ -19712,15 +19733,19 @@ function provFijoCambiar(nombre, fijo){
 function agItems(desde, hasta){
   const ver = t=>document.getElementById('ag-f-'+t).checked, L = [], ok = f=>/^\d{4}-\d{2}-\d{2}$/.test(f||'')&&f>=desde&&f<=hasta;
   if(ver('propia')) L.push(...agPropias(desde,hasta));
-  if(ver('factura')) proveedores.forEach(p=>{ if(p.pagado!=='SI' && !p.esperando && !provOcultos.has(p.id) && ok(p.fechaVencimiento)) L.push({tipo:'factura',fecha:p.fechaVencimiento,titulo:p.nombre||'Factura',sub:provFaltaFactura(p)?'Falta la factura':'Factura'+(p.nFactura?' '+p.nFactura:''),monto:p.precio,ref:p.id}); });
+  if(ver('factura')) proveedores.forEach(p=>{ if(p.pagado!=='SI' && !p.esperando && !provOcultos.has(p.id) && ok(p.fechaVencimiento)) L.push({tipo:'factura',fecha:p.fechaVencimiento,titulo:p.nombre||'Factura',sub:provFaltaFactura(p)?'Falta la factura':'Factura'+(p.nFactura?' '+p.nFactura:''),monto:p.precio,ref:p.id,dudosa:provAnioDudoso(p)});
+    else if(p.pagado==='SI' && ok(p.fechaVencimiento)) L.push({tipo:'factura',fecha:p.fechaVencimiento,titulo:p.nombre||'Factura',sub:'Pagada'+(p.fechaPago?' el '+agCorta(p.fechaPago):''),monto:p.precio,ref:p.id,hecho:true}); });
   if(ver('factura')) L.push(...provFijosItems().filter(x=>ok(x.fecha)));
   if(ver('acuerdo')) alumnos.forEach(a=>{ const P = a.estado==='Acuerdo' && planInfo(a);
     if(P) P.cuotas.forEach(c=>{ if(ok(c.fecha)) L.push({tipo:'acuerdo',fecha:c.fecha,titulo:a.nombre,sub:`Plan: pago ${c.n} de ${P.n}${!c.ok&&c.falta<c.monto?' (falta una parte)':''}`,monto:c.ok?c.monto:c.falta,ref:a.id,plan:true,hecho:c.ok}); });
     else if(a.estado==='Acuerdo' && a.acuerdo && ok(a.acuerdo.fecha)) L.push({tipo:'acuerdo',fecha:a.acuerdo.fecha,titulo:a.nombre,sub:'Acuerdo de pago',monto:a.acuerdo.monto,ref:a.id}); });
   const ord = {propia:0,acuerdo:1,factura:2,fijo:3};
-  return L.sort((a,b)=>a.fecha.localeCompare(b.fecha) || ord[a.tipo]-ord[b.tipo] || String(a.titulo).localeCompare(String(b.titulo)));
+  return L.sort((a,b)=>a.fecha.localeCompare(b.fecha) || !!a.hecho-!!b.hecho || ord[a.tipo]-ord[b.tipo] || String(a.titulo).localeCompare(String(b.titulo)));
 }
 function agMover(n){ const [y,m] = _agMes.split('-').map(Number); const d = new Date(y, m-1+n, 1); _agMes = agYmd(d).slice(0,7); _agSel = _agMes===agYmd(new Date()).slice(0,7) ? agYmd(new Date()) : _agMes+'-01'; renderAgenda(); }
+// Si la app queda abierta de un día para el otro, al volver se pone al día
+let _agDia = agYmd(new Date());
+document.addEventListener('visibilitychange', ()=>{ const h = agYmd(new Date()); if(document.visibilityState!=='visible' || h===_agDia) return; if(_agSel===_agDia){ _agSel = h; _agMes = h.slice(0,7); } _agDia = h; if(sesionActual && alumnos.length) dashRefrescarSiVisible(); });
 function agHoy(){ _agSel = agYmd(new Date()); _agMes = _agSel.slice(0,7); renderAgenda(); }
 function agElegir(f){ _agSel = f; _agMes = f.slice(0,7); renderAgenda(); document.querySelector(`#ag-mes [data-f="${f}"]`)?.focus({preventScroll:true}); }
 function renderAgenda(){
@@ -19744,7 +19769,7 @@ function renderAgenda(){
   const prox = agItems(agMas(hoy,1),agMas(hoy,7)).filter(x=>!x.hecho), dia = agItems(_agSel,_agSel);
   window._agFilas = [];
   const fila = (x,conFecha)=>{ const i = window._agFilas.push(x)-1;
-    return `<div class="ag-fila ag-${x.tipo}${x.hecho?' hecho':''}" ${agArr(x)}>${x.tipo==='propia'?`<input type="checkbox" ${x.hecho?'checked':''} onchange="agHecho(${i},this.checked)" aria-label="Hecha: ${miniEsc(x.titulo)}">`:'<span class="ag-punto"></span>'}<div><button type="button" class="ag-tit" onclick="agIr(${i})"><strong>${miniEsc(x.titulo)}</strong></button><small>${conFecha?agCorta(x.fecha)+(x.sub?' · ':''):''}${miniEsc(x.sub)}</small></div>${x.clave?`<button type="button" class="ag-no" onclick="provFijoSaltar(${i})" title="No avisar por este mes">Este mes no</button>`:''}${x.monto?`<span class="ag-monto">${fmt(x.monto)}</span>`:''}</div>`; };
+    return `<div class="ag-fila ag-${x.tipo}${x.hecho?' hecho':''}" ${agArr(x)}>${x.tipo==='propia'?`<input type="checkbox" ${x.hecho?'checked':''} onchange="agHecho(${i},this.checked)" aria-label="Hecha: ${miniEsc(x.titulo)}">`:'<span class="ag-punto"></span>'}<div><button type="button" class="ag-tit" onclick="agIr(${i})"><strong>${miniEsc(x.titulo)}</strong></button><small>${conFecha?agCorta(x.fecha)+(x.fecha.slice(0,4)<hoy.slice(0,4)||x.dudosa?'/'+x.fecha.slice(0,4):'')+(x.sub?' · ':''):''}${miniEsc(x.sub)}</small></div>${x.dudosa?`<button type="button" class="ag-no ag-anio" onclick="provCorregirAnio(${Number(x.ref)})" title="Cambiar el vencimiento a ${fmtFecha(x.dudosa)}">Es de ${x.dudosa.slice(0,4)}</button>`:''}${x.clave?`<button type="button" class="ag-no" onclick="provFijoSaltar(${i})" title="No avisar por este mes">Este mes no</button>`:''}${x.monto?`<span class="ag-monto">${fmt(x.monto)}</span>`:''}</div>`; };
   const caja = (t,L,conFecha,vacio,extra='')=>`<div class="ag-caja"><h4><span>${t}</span>${extra}</h4>${L.slice(0,30).map(x=>fila(x,conFecha)).join('')||`<div class="ag-vacio">${vacio}</div>`}${L.length>30?`<div class="ag-vacio">y ${L.length-30} más</div>`:''}</div>`;
   const ds = agDate(_agSel);
   document.getElementById('ag-lado').innerHTML =
@@ -19759,6 +19784,7 @@ function agIr(i){
   if(x.tipo==='propia') agAbrir(x.ref);
   else if(x.tipo==='acuerdo') x.plan ? planAbrir(x.ref) : openEdit(x.ref);
   else if(x.tipo==='fijo'){ dashIrTab('proveedores'); if(x.id) openEditProv(x.id); else { openNuevoProveedor(); document.getElementById('prov-nombre').value = x.titulo; document.getElementById('prov-fec-venc').value = x.fecha; } }
+  else if(x.hecho){ dashIrTab('proveedores'); openEditProv(x.ref); }
   else { dashIrTab('proveedores'); const b = document.getElementById('prov-search'); if(b){ ['prov-fil-factura','prov-fil-pagado'].forEach(id=>{const e=document.getElementById(id); if(e) e.value='';}); b.value = x.titulo; provPage = 1; renderProveedores(); } }
 }
 // Arrastrar una tarea propia a otro día (las facturas y acuerdos tienen su fecha en su lugar)
