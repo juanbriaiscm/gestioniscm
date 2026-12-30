@@ -2847,7 +2847,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
 
 <!-- TAB ACUERDOS -->
 <div id="tab-acuerdos" style="display:none">
-  <div class="page-head"><h2 class="page-title"><i class="ti ti-heart-handshake"></i>Acuerdos de pago <span class="page-count" id="acuerdos-count"></span></h2></div>
+  <div class="page-head"><h2 class="page-title"><i class="ti ti-heart-handshake"></i>Acuerdos de pago <span class="page-count" id="acuerdos-count"></span></h2><div class="mini-head-actions"><button class="btn primary" onclick="acNuevoAbrir()"><i class="ti ti-plus"></i>Agregar alumno</button></div></div>
 
   <div id="acuerdos-stats" class="minimal-total"></div>
 
@@ -3213,6 +3213,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
       </div><button class="btn primary" onclick="openNuevoProveedor()"><i class="ti ti-plus"></i>Agregar factura</button></div></div>
   <div class="page-tools">
       
+      <button class="btn" onclick="aumAbrir()" title="Cuánto subió cada proveedor"><i class="ti ti-trending-up"></i>Aumentos</button>
       <button class="btn" onclick="provCopiarAbrir()" title="Crear las facturas de este mes a partir de las del mes anterior"><i class="ti ti-copy"></i>Copiar mes anterior</button>
       <details class="ui-actions"><summary class="btn">Herramientas <i class="ti ti-chevron-down"></i></summary><div class="ui-actions-list"><button class="btn ui-menu-btn" onclick="provBenefAbrir();this.closest('details').open=false" title="A quién le transfiere el banco por cada proveedor"><i class="ti ti-users"></i>Beneficiarios</button></div></details>
       <button class="btn" onclick="provExtAbrir()" title="Marcar facturas como pagadas desde el extracto bancario"><i class="ti ti-building-bank"></i>Conciliar extracto</button>
@@ -6035,7 +6036,7 @@ function switchTab(tab, el){
   if(tab==='presupuestos') presupInit();
   if(tab==='conciliacion') concInit();
   if(tab==='inactivos'){ buildInactivosCarreraFilter(); renderInactivosStats(); renderInactivos(); }
-  if(tab==='resumen-mensual') renderResumenMensual();
+  if(tab==='resumen-mensual'){ rmVer = ''; renderResumenMensual(); }
   if(tab==='anios') renderAnios();
   if(tab==='debitos') debInit();
   if(tab==='asistencias') asistInit();
@@ -7395,6 +7396,82 @@ function bulkEliminar(){
   alumnos = alumnos.filter(x=>!selected.has(x.id));
   selected.clear();save();buildCarreraFilter();renderStats();renderAlumnosActual();
 }
+// ── Aumentos de proveedores ─────────────────────────────────
+// Importes habituales de un proveedor, del más viejo al más nuevo. Se saltean los que se salen de lo normal
+// (un pago doble, medio aguinaldo, un arreglo suelto) comparándolos con las facturas de al lado.
+function aumHabituales(L){
+  const med = a=>{ const o = [...a].sort((x,y)=>x-y), m = o.length>>1; return o.length%2 ? o[m] : (o[m-1]+o[m])/2; };
+  return L.filter((x,i)=>{
+    const v = [L[i-2],L[i-1],L[i+1],L[i+2]].filter(Boolean).map(y=>y.m); if(v.length<2) return true;
+    if(v.length===2 && Math.max(...v)/Math.min(...v)>1.15) return true;
+    const q = x.m/med(v); return q<1.5 && q>1/1.5;
+  });
+}
+function aumCalcular(meses){
+  const G = new Map(), hoy = agYmd(new Date()), out = [];
+  proveedores.forEach(p=>{ const f = p.fechaVencimiento||p.fechaPago||'', k = provClave(p.nombre), m = Number(p.precio)||0;
+    if(!k || !(m>0) || !/^\d{4}-\d{2}-\d{2}$/.test(f) || provAnioDudoso(p)) return;
+    if(!G.has(k)) G.set(k,[]); const L = G.get(k); if(!L.some(x=>x.f===f && x.m===m)) L.push({f,m,n:p.nombre}); });
+  G.forEach(T=>{
+    const L = aumHabituales(T.sort((a,b)=>a.f.localeCompare(b.f))), u = L[L.length-1];
+    if(!u || u.f<agMas(hoy,-75) || L.filter(x=>x.f>=agMas(u.f,-190)).length<3) return; // solo los que facturan seguido
+    const d = agDate(u.f), meta = agYmd(new Date(d.getFullYear(), d.getMonth()-meses, Math.min(d.getDate(),28))), dist = x=>Math.abs(agDate(x.f)-agDate(meta))/864e5;
+    let b = L.slice(0,-1).reduce((a,x)=>!a||dist(x)<dist(a)?x:a, null); const justo = dist(b)<=45; if(!justo) b = L.find(x=>x.f>=meta)||b;
+    let c = null; for(let i=L.length-1;i>0;i--) if(Math.abs(L[i].m/L[i-1].m-1)>.001){ const q = L[i].m/L[i-1].m; if(q>2 || q<.5) break; c = {f:L[i].f, pct:(L[i].m/L[i-1].m-1)*100}; break; }
+    out.push({n:u.n, antes:b, ahora:u, justo, pct:(u.m/b.m-1)*100, ult:c});
+  });
+  return out.sort((a,b)=>b.pct-a.pct);
+}
+function aumPct(v){ return (v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(1).replace('.',',')+'%'; }
+function aumMes(f){ return AG_MESES[Number(f.slice(5,7))-1].slice(0,3).toLowerCase()+' '+f.slice(0,4); }
+function aumAbrir(){ document.getElementById('modal-aumentos').classList.add('open'); aumPintar(); }
+function aumPintar(){
+  const meses = Number(document.getElementById('aum-meses').value), L = aumCalcular(meses), J = L.filter(x=>x.justo), sum = k=>J.reduce((t,x)=>t+x[k].m,0);
+  document.getElementById('aum-res').innerHTML = !L.length ? '<p class="plan-nota">Todavía no hay suficientes facturas para comparar.</p>' :
+    (J.length?`<div class="bk-resumen">${J.length===1?'Este proveedor pasó':`Estos ${J.length} proveedores juntos pasaron`} de <strong>${fmt(sum('antes'))}</strong> a <strong>${fmt(sum('ahora'))}</strong> por mes (<strong>${aumPct((sum('ahora')/sum('antes')-1)*100)}</strong>).${L.length>J.length?` No suma ${L.length-J.length} que no ${L.length-J.length===1?'tiene':'tienen'} facturas de esa fecha (*).`:''}</div>`:'')
+    + `<div class="aum-tabla"><table><thead><tr><th>Proveedor</th><th>Antes</th><th>Ahora</th><th>Aumento</th><th>Último cambio</th></tr></thead><tbody>${L.map(x=>`<tr><td><strong>${miniEsc(x.n)}</strong></td><td>${fmt(x.antes.m)}<small>${aumMes(x.antes.f)}${x.justo?'':' *'}</small></td><td>${fmt(x.ahora.m)}<small>${aumMes(x.ahora.f)}</small></td><td class="${x.pct>.05?'aum-sube':x.pct<-.05?'aum-baja':''}">${aumPct(x.pct)}</td><td>${x.ult?`${aumPct(x.ult.pct)}<small>${aumMes(x.ult.f)}</small>`:'—'}</td></tr>`).join('')}</tbody></table></div>
+    <p class="plan-nota">Están los proveedores que facturan seguido. No se cuentan los importes fuera de lo normal, como un pago doble.</p>`;
+}
+// ── Datos para completar ─────────────────────────────────
+function falListas(){
+  return {al:alumnos.filter(a=>a.estado!=='Baja' && (!String(a.tel||'').trim() || !String(a.email||'').trim())).sort((a,b)=>a.nombre.localeCompare(b.nombre)),
+    fa:proveedores.filter(p=>p.pagado==='SI' && !p.fechaPago).sort((a,b)=>String(b.fechaVencimiento||'').localeCompare(String(a.fechaVencimiento||'')))};
+}
+function falTexto(){
+  const {al,fa} = falListas(), t = [al.length?`${al.length} alumno${al.length!==1?'s':''} sin teléfono o mail`:'', fa.length?`${fa.length} factura${fa.length!==1?'s':''} sin fecha de pago`:''].filter(Boolean);
+  return t.length ? 'Datos para completar: '+t.join(' y ') : '';
+}
+function falAbrir(){ document.getElementById('modal-faltan').classList.add('open'); falPintar(); }
+function falPintar(){
+  const {al,fa} = falListas(), hoy = agYmd(new Date());
+  const inp = (q,id,campo,tipo,eti,ph)=>`<input type="${tipo}" data-q="${q}" data-id="${miniEsc(String(id))}" data-c="${campo}" aria-label="${miniEsc(eti)}" placeholder="${ph}"${tipo==='date'?` max="${hoy}"`:''} oninput="this.classList.remove('mal')">`;
+  document.getElementById('fal-res').innerHTML =
+    (al.length?`<h3 class="fal-h">Alumnos (${al.length})</h3><div class="fal-lista">${al.map(a=>`<div><span><strong>${miniEsc(a.nombre)}</strong><small>${miniEsc([a.carrera,a.anio,a.estado].filter(Boolean).join(' · '))}</small></span>${String(a.tel||'').trim()?'':inp('a',a.id,'tel','tel','Teléfono de '+a.nombre,'Teléfono')}${String(a.email||'').trim()?'':inp('a',a.id,'email','email','Mail de '+a.nombre,'Mail')}</div>`).join('')}</div>`:'')
+    + (fa.length?`<h3 class="fal-h">Facturas pagadas sin fecha de pago (${fa.length})</h3><div class="fal-lista">${fa.map(p=>`<div><span><strong>${miniEsc(p.nombre)}</strong><small>${[fmt(p.precio), p.nFactura?'Factura '+miniEsc(p.nFactura):'', p.fechaVencimiento?'Vencía el '+fmtFecha(p.fechaVencimiento):''].filter(Boolean).join(' · ')}</small></span>${inp('p',p.id,'fechaPago','date','Fecha de pago de '+p.nombre,'')}</div>`).join('')}</div>`:'')
+    || '<p class="plan-nota">No falta nada: está todo completo.</p>';
+  document.getElementById('fal-ok').style.display = al.length||fa.length ? '' : 'none';
+}
+function falGuardar(){
+  if(guardadoBloqueado()) return;
+  let nA = 0, nP = 0; const mal = [];
+  document.querySelectorAll('#fal-res input').forEach(e=>{
+    let v = e.value.trim(); if(!v){ if(e.validity && e.validity.badInput){ e.classList.add('mal'); mal.push(e); } return; }
+    const c = e.dataset.c, x = (e.dataset.q==='a'?alumnos:proveedores).find(y=>String(y.id)===e.dataset.id);
+    if(!x || String(x[c]||'').trim()) return; // ya lo completó otra persona
+    if(c==='tel'){ v = normalizarTelParaGuardar(v); if(!/^[+\d\s().\-\/]+$/.test(v) || v.replace(/\D/g,'').length<10){ e.classList.add('mal'); mal.push(e); return; } }
+    if(c==='email' && !/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']{2,}$/.test(v)){ e.classList.add('mal'); mal.push(e); return; }
+    if(c==='fechaPago' && (!/^20\d{2}-\d{2}-\d{2}$/.test(v) || v>agYmd(new Date()))){ e.classList.add('mal'); mal.push(e); return; }
+    if(e.dataset.q==='a'){ x[c] = v; nA++; } else { proveedores[proveedores.indexOf(x)] = {...x, [c]:v}; nP++; }
+    e.value = '';
+  });
+  if(nA){ save(); renderAlumnosActual(); } if(nP){ saveProv(); renderProveedores(); }
+  if(nA||nP) dashRefrescarSiVisible();
+  if(mal.length){ const G = mal.map(e=>[e.dataset.q,e.dataset.id,e.dataset.c,e.value]); falPintar();
+    const E = G.map(([q,id,c,v])=>{ const e = [...document.querySelectorAll('#fal-res input')].find(y=>y.dataset.q===q&&y.dataset.id===id&&y.dataset.c===c); if(e){ e.value = v; e.classList.add('mal'); } return e; }).filter(Boolean); E[0]?.focus();
+    showToast(`${nA+nP?`Se guardaron ${nA+nP}. `:''}Revisá ${mal.length===1?'el dato marcado':'los datos marcados'} en rojo.`,'error',6000); return; }
+  if(!nA && !nP){ showToast('No completaste ningún dato','warn'); return; }
+  falPintar(); showToast(`${nA+nP} dato${nA+nP!==1?'s guardados':' guardado'}`);
+}
 // ── Cargar DNI desde una lista ─────────────────────────────────
 let _dniHall = [], _dniSin = [];
 function dniAbrir(){
@@ -7484,6 +7561,19 @@ function planAbrir(id){
   document.getElementById('modal-plan').classList.add('open');
   if(a.estado==='Acuerdo' && planInfo(a)) planVer(a); else planArmar();
 }
+// ── Nuevo acuerdo desde la pestaña Acuerdos: se elige el alumno y se arma el plan
+function acNuevoAbrir(){ document.getElementById('ac-buscar').value = ''; document.getElementById('modal-ac-nuevo').classList.add('open'); acNuevoPintar(); setTimeout(()=>document.getElementById('ac-buscar').focus(),50); }
+function acNuevoPintar(){
+  const q = normalizar(document.getElementById('ac-buscar').value), va = a=>!q || q.split(' ').every(p=>normalizar(a.nombre).includes(p));
+  const si = alumnos.filter(a=>a.estado==='Debe' && a.deuda>0 && va(a)).sort((a,b)=>a.nombre.localeCompare(b.nombre));
+  const no = q.length<3 ? [] : alumnos.filter(a=>!(a.estado==='Debe' && a.deuda>0) && va(a)).slice(0,5);
+  const por = a=>a.estado==='Acuerdo'?'Ya tiene un acuerdo':a.estado==='Baja'?'Está en Inactivos':!(a.deuda>0)?'No tiene deuda':'Está como '+a.estado;
+  const quien = a=>`<strong>${miniEsc(a.nombre)}</strong><small>${miniEsc([a.carrera,a.anio].filter(Boolean).join(' · '))}</small>`;
+  document.getElementById('ac-lista').innerHTML = si.slice(0,60).map(a=>`<button type="button" onclick="acElegir(${Number(a.id)})"><span>${quien(a)}</span><b>${fmt(a.deuda)}</b></button>`).join('')
+    + no.map(a=>`<div class="ac-no"><span>${quien(a)}</span><em>${miniEsc(por(a))}</em></div>`).join('')
+    + (si.length>60?`<p class="plan-nota">Y ${si.length-60} más. Escribí el nombre para encontrarlo.</p>`:'') || '<p class="plan-nota">No hay alumnos con ese nombre.</p>';
+}
+function acElegir(id){ closeModal('modal-ac-nuevo'); planAbrir(id); }
 function planVer(a){
   const P = planInfo(a), fuera = _r2(a.deuda-planResta(a));
   document.getElementById('plan-cuerpo').innerHTML = `<div class="plan-barra"><span style="width:${P.total?Math.min(100,P.pagado/P.total*100):0}%"></span></div>
@@ -7497,7 +7587,7 @@ function planArmar(){
   if(!(a.deuda>0)){ closeModal('modal-plan'); showToast('Ese alumno no tiene deuda','error'); return; }
   const h = new Date(), d = new Date(h.getFullYear(), h.getMonth()+(h.getDate()>=10?1:0), 10);
   document.getElementById('plan-cuerpo').innerHTML = `<div class="info-box">Deuda a repartir: <strong>${fmt(a.deuda)}</strong> · ${(a.conceptos||[]).filter(c=>!c.pagado&&!esConceptoFuturo(a,c)).map(c=>miniEsc(conceptoNombre(c))).join(', ')}</div>
-    <div class="plan-form"><div class="field"><label for="plan-n">Cantidad de pagos</label><select id="plan-n" onchange="planGenerar()">${Array.from({length:11},(_,i)=>i+2).map(n=>`<option ${n===3?'selected':''}>${n}</option>`).join('')}</select></div>
+    <div class="plan-form"><div class="field"><label for="plan-n">Cantidad de pagos</label><select id="plan-n" onchange="planGenerar()">${Array.from({length:12},(_,i)=>i+1).map(n=>`<option value="${n}" ${n===3?'selected':''}>${n===1?'1 (pago único)':n}</option>`).join('')}</select></div>
       <div class="field"><label for="plan-f">Primer pago</label><input type="date" id="plan-f" value="${agYmd(d)}" onchange="planGenerar()"></div>
       <div class="field"><label for="plan-c">Cada</label><select id="plan-c" onchange="planGenerar()"><option value="mes">Mes</option><option value="15">15 días</option><option value="7">Semana</option></select></div></div>
     <div id="plan-filas" class="plan-filas"></div><p id="plan-suma" class="plan-nota" role="status"></p>
@@ -7538,7 +7628,7 @@ function planGuardar(){
   (a.conceptos||[]).forEach(c=>{ if(!c.pagado && !esConceptoFuturo(a,c)) c.plan = true; else delete c.plan; });
   a.acuerdo = {monto:_r2(a.deuda), fecha:_planFilas[_planFilas.length-1].fecha, detalle:document.getElementById('plan-det').value.trim(), link:(a.acuerdo&&a.acuerdo.link)||'', plan:_planFilas.map(p=>({...p}))};
   a.estado = 'Acuerdo'; recalcDeuda(a);
-  planListo(a, antes, `Plan de ${_planFilas.length} pagos para ${a.nombre}`);
+  planListo(a, antes, `${_planFilas.length===1?'Acuerdo de un solo pago':`Plan de ${_planFilas.length} pagos`} para ${a.nombre}`);
 }
 function planQuitar(){
   const a = alumnos.find(x=>x.id===_planId); if(!a || guardadoBloqueado()) return;
@@ -8581,7 +8671,7 @@ function openEdit(id){
   document.getElementById('ed-obs').value=a?a.observaciones:'';
   // Acuerdo de pago
   { const P = a && a.estado==='Acuerdo' && planInfo(a), e = document.getElementById('ed-acuerdo-plan'); e.style.display = P?'':'none'; document.getElementById('ed-acuerdo-simple').style.display = P?'none':'grid';
-    if(P) e.innerHTML = `<strong>Plan de ${P.n} pagos</strong>: hizo ${P.hechas}, faltan ${fmt(planResta(a))}. <button type="button" class="btn sm" onclick="closeModal('modal-alumno');planAbrir(${a.id})">Ver plan</button>`; }
+    if(P) e.innerHTML = `<strong>${P.n===1?'Acuerdo de un solo pago':`Plan de ${P.n} pagos`}</strong>: hizo ${P.hechas}, faltan ${fmt(planResta(a))}. <button type="button" class="btn sm" onclick="closeModal('modal-alumno');planAbrir(${a.id})">Ver plan</button>`; }
   if(a && a.acuerdo){
     document.getElementById('ed-acuerdo-monto').value=a.acuerdo.monto||'';
     document.getElementById('ed-acuerdo-fecha').value=a.acuerdo.fecha||'';
@@ -9315,6 +9405,7 @@ function renderDashboard(){
   if(sinConciliar>0) alertas.push({type:'warn', tab:()=>dashIrTab('conciliacion'), msg:`${sinConciliar} movimiento${sinConciliar!==1?'s':''} sin conciliar`});
   if(cobMeses.length===0) alertas.push({type:'info', tab:()=>dashIrTab('cobranza'), msg:'Todavía no cargaste cobranza este período — cargala en Facturación'});
   if(cobMeses.length>0 && varCob!==null && varCob>50) alertas.push({type:'ok', tab:()=>dashIrTab('cobranza'), msg:`Cobranza de ${ultimoMes.mes} creció ${varCob.toFixed(1)}% vs mes anterior`});
+  { const t = falTexto(); if(t) alertas.push({type:'info', tab:falAbrir, msg:t}); }
   // Acuerdos de pago (alumnos)
   const acs = alumnos.filter(a=>a.estado==='Acuerdo'&&a.acuerdo);
   const acsMonto = acs.reduce((s,a)=>s+(a.acuerdo.monto||0),0);
@@ -18262,11 +18353,11 @@ function mostrarPPError(msg){
   <div class="rm-header-inputs">
     <div class="rm-header-field">
       <label>Período</label>
-      <input type="text" class="rm-period-input" id="rm-periodo" placeholder="ej: Mayo 2026" oninput="rmOnPeriodoChange()">
+      <select class="rm-period-input" id="rm-periodo" aria-label="Período" onchange="rmVerMes(this.value)"></select>
     </div>
     <div class="rm-header-field">
       <label>Próxima facturación</label>
-      <input type="text" class="rm-period-input" id="rm-prox-periodo" placeholder="ej: Junio 2026" oninput="rmOnPeriodoChange()">
+      <select class="rm-period-input" id="rm-prox-periodo" aria-label="Próxima facturación" onchange="rmGuardar('prox_periodo', rmNombre(this.value))"></select>
     </div>
   </div>
 
@@ -18507,6 +18598,20 @@ function mostrarPPError(msg){
   </div>
 </div>
 
+<!-- MODAL aumentos de proveedores -->
+<div class="overlay" id="modal-aumentos"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="aum-titulo" style="max-width:760px">
+  <h2 id="aum-titulo"><i class="ti ti-trending-up"></i> Aumentos de proveedores</h2>
+  <div class="field" style="max-width:220px"><label for="aum-meses">Comparar con</label><select id="aum-meses" onchange="aumPintar()"><option value="3">Hace 3 meses</option><option value="6" selected>Hace 6 meses</option><option value="12">Hace 12 meses</option></select></div>
+  <div id="aum-res"></div>
+  <div class="modal-actions"><button class="btn" onclick="closeModal('modal-aumentos')">Cerrar</button></div>
+</div></div>
+<!-- MODAL datos incompletos -->
+<div class="overlay" id="modal-faltan"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="fal-titulo" style="max-width:720px">
+  <h2 id="fal-titulo"><i class="ti ti-forms"></i> Datos para completar</h2>
+  <p class="plan-nota">Completá los que tengas y guardá. No hace falta hacerlos todos.</p>
+  <div id="fal-res"></div>
+  <div class="modal-actions"><button class="btn" onclick="closeModal('modal-faltan')">Cerrar</button><button class="btn primary" id="fal-ok" onclick="falGuardar()">Guardar lo completado</button></div>
+</div></div>
 <!-- MODAL cargar DNI -->
 <div class="overlay" id="modal-dni"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dni-titulo" style="max-width:640px">
   <h2 id="dni-titulo"><i class="ti ti-id"></i> Cargar DNI desde una lista</h2>
@@ -18518,6 +18623,13 @@ function mostrarPPError(msg){
   <div class="modal-actions"><button class="btn" onclick="closeModal('modal-dni')">Cancelar</button><button class="btn primary" id="dni-ok" onclick="dniGuardar()" disabled>Guardar</button></div>
 </div></div>
 
+<!-- MODAL nuevo acuerdo: elegir alumno -->
+<div class="overlay" id="modal-ac-nuevo"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="ac-nuevo-t" style="max-width:560px">
+  <h2 id="ac-nuevo-t">Nuevo acuerdo de pago</h2>
+  <div class="field"><label for="ac-buscar">Elegí el alumno</label><input id="ac-buscar" placeholder="Buscar por nombre..." autocomplete="off" oninput="acNuevoPintar()" onkeydown="if(event.key==='Enter'){event.preventDefault();document.querySelector('#ac-lista button')?.click()}"></div>
+  <div id="ac-lista"></div>
+  <div class="modal-actions"><button class="btn" onclick="closeModal('modal-ac-nuevo')">Cancelar</button></div>
+</div></div>
 <!-- MODAL plan de pagos -->
 <div class="overlay" id="modal-plan"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="plan-titulo" style="max-width:560px">
   <h2 id="plan-titulo">Plan de pagos</h2><div id="plan-cuerpo"></div>
@@ -18619,6 +18731,10 @@ function mostrarPPError(msg){
 .fi-aviso{background:#f8d7da;color:#721c24;border-radius:8px;padding:8px 10px;font-size:14px}.fi-linea>.badge{white-space:nowrap}
 .fi-as{display:grid;grid-template-columns:86px 1fr 42px;gap:8px;align-items:center;padding:4px 0;font-size:14px}.fi-b{height:8px;border-radius:4px;background:#EAEFEB;overflow:hidden}.fi-b>span{display:block;height:100%;background:#0A6B2B}.fi-as b{text-align:right}
 @media(max-width:700px){.fi-grid{grid-template-columns:minmax(0,1fr);padding:12px}.fi-mes{padding:7px 6px;font-size:13px}.fi-cab{padding:16px 14px 12px}.fi-acc{padding:0 14px 14px}.fi-cab h2{font-size:19px!important}}
+#aum-res .bk-resumen{margin-bottom:12px}.aum-tabla{overflow-x:auto}.aum-tabla table{width:100%;border-collapse:collapse;font-size:14px}.aum-tabla th,.aum-tabla td{padding:9px 8px;border-top:1px solid #EAEFEB;text-align:right;white-space:nowrap;vertical-align:top}.aum-tabla th{border-top:0;font-size:13px;color:#4A564E}.aum-tabla th:first-child,.aum-tabla td:first-child{text-align:left;white-space:normal;min-width:130px}.aum-tabla small{display:block;font-size:13px;color:#4A564E}.aum-sube{color:#B42318;font-weight:700}.aum-baja{color:#0A6B2B;font-weight:700}
+.fal-h{font-size:14px;margin:16px 0 4px}.fal-lista>div{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid #EAEFEB;font-size:14px}.fal-lista>div:first-child{border-top:0}.fal-lista span{flex:1;min-width:0}.fal-lista small{display:block;font-size:13px;color:#4A564E}.fal-lista input{width:170px;height:36px;padding:0 10px;border:1px solid #C5CFC7;border-radius:8px;font:inherit;font-size:14px}.fal-lista input.mal{border-color:#B42318;background:#fdf0ee}
+@media(max-width:600px){.aum-tabla th:nth-child(2),.aum-tabla td:nth-child(2),.aum-tabla th:nth-child(5),.aum-tabla td:nth-child(5){display:none}.fal-lista>div{flex-wrap:wrap}.fal-lista span{flex-basis:100%}.fal-lista input{flex:1;min-width:130px;font-size:16px}}
+#ac-lista{max-height:min(380px,50vh);overflow:auto;border-top:1px solid #DDE4DE}#ac-lista>button,#ac-lista>.ac-no{display:flex;align-items:center;gap:10px;width:100%;padding:10px 8px;border:0;border-bottom:1px solid #EAEFEB;background:none;font:inherit;font-size:14px;color:inherit;text-align:left}#ac-lista>button{cursor:pointer}#ac-lista>button:hover,#ac-lista>button:focus-visible{background:#f0f8f0}#ac-lista span{flex:1;min-width:0}#ac-lista small{display:block;font-size:13px;color:#4A564E}#ac-lista b{color:#B42318;white-space:nowrap}#ac-lista .ac-no{color:#5B675F}#ac-lista em{font-size:13px;font-style:normal}
 .dni-rev{border:1px solid #DDE4DE;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:14px;max-height:180px;overflow:auto}.dni-rev label{display:flex;align-items:center;gap:8px;margin-top:8px}.dni-rev small{color:#4A564E}
 #dni-ok:disabled{opacity:.45}
 .bk-dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 12px}
@@ -19850,18 +19966,42 @@ let rmData = (()=>{
   catch(e){ return {...RM_DEFAULT}; }
 })();
 
-// Sincronizar con Firebase al arrancar
+// Sincronizar con Firebase al arrancar. Hasta leer la nube no se deja guardar, para no pisar otros meses.
+let _rmListo = false;
 (async ()=>{
   await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); });
   if(!window._fb) return;
-  const remote = await window._fb.get(RM_KEY);
-  if(remote){ rmData = remote; renderResumenMensual(); }
-  window._fb.listen(RM_KEY, data=>{ rmData = data; renderResumenMensual(); });
+  const poner = d=>{ if(d && typeof d==='object') rmData = d; _rmListo = true; if(!rmCurrentEdit) renderResumenMensual(); };
+  const leer = async ()=>{ try{ poner(await window._fb.get(RM_KEY)); window._fb.listen(RM_KEY, poner); }catch(e){ setTimeout(leer, 15000); } };
+  leer();
 })();
+
+// Cada mes guarda sus propios números en rmData.meses['2026-12']
+const RM_CAMPOS = ['saldo_alumnos','arancel_mensual','arancel_pef','cuenta_corriente','saldo_fima','intereses_fima'];
+let rmVer = '';   // mes elegido a mano; vacío = el que corresponde hoy
+const rmNombre = k=>/^\d{4}-\d{2}$/.test(k) ? AG_MESES[Number(k.slice(5))-1]+' '+k.slice(0,4) : '';
+// El último día de cada mes pasa solo al mes siguiente
+function rmMesDeHoy(){ return agMas(agYmd(new Date()),1).slice(0,7); }
+function rmDatosDe(k){ return (rmData.meses && rmData.meses[k]) || (miniPeriodoKey(rmData.periodo)===k ? rmData : {}); }
+function rmVista(){
+  const k = rmVer || rmMesDeHoy(), d = rmDatosDe(k), px = miniPeriodoKey(d.prox_periodo), v = {clave:k, periodo:rmNombre(k)};
+  v.prox_clave = /^\d{4}-\d{2}$/.test(px) && px>k ? px : _ymMas(k,1); v.prox_periodo = rmNombre(v.prox_clave);
+  RM_CAMPOS.forEach(c=>v[c] = parseFloat(d[c])||0);
+  return v;
+}
+function rmGuardar(campo, valor){
+  if(!_rmListo){ showToast('Todavía no se pudo leer de la nube. Probá en unos segundos.','error'); renderResumenMensual(); return; }
+  const solo = d=>Object.fromEntries([...RM_CAMPOS,'prox_periodo'].filter(c=>d[c]!==undefined).map(c=>[c,d[c]]));
+  const k = rmVista().clave, viejo = miniPeriodoKey(rmData.periodo), meses = {...(rmData.meses||{})};
+  if(/^\d{4}-\d{2}$/.test(viejo) && !meses[viejo]) meses[viejo] = solo(rmData); // lo que había antes queda en su mes
+  meses[k] = {...solo(rmDatosDe(k)), [campo]:valor};
+  rmData = {...rmData, meses}; rmSave(); renderResumenMensual();
+}
+function rmVerMes(k){ rmVer = k===rmMesDeHoy() ? '' : k; renderResumenMensual(); }
 
 function rmSave(){
   localStorage.setItem(RM_KEY, JSON.stringify(rmData));
-  if(window._fb) window._fb.set(RM_KEY, rmData).catch(()=>{});
+  if(window._fb) window._fb.set(RM_KEY, rmData).catch(()=>showToast('No se guardó en la nube. Revisá la conexión.','error',6000));
 }
 
 function rmFmt(n){
@@ -19888,20 +20028,6 @@ function rmParsePeriodo(p){
   };
 }
 
-// Mes siguiente a un período ("Diciembre 2026" → "Enero 2027"); '' si no se entiende
-function rmMesSiguiente(p){
-  const k = miniPeriodoKey(p);
-  if(!/^\d{4}-\d{2}$/.test(k)) return '';
-  const meses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-  const m = Number(k.slice(5)), a = Number(k.slice(0,4));
-  return m===12 ? `Enero ${a+1}` : `${meses[m]} ${a}`;
-}
-// La próxima facturación nunca puede ser igual o anterior al período: si quedó así, se corrige sola
-function rmCorregirProximo(){
-  const sig = rmMesSiguiente(rmData.periodo), prox = miniPeriodoKey(rmData.prox_periodo);
-  if(sig && (!/^\d{4}-\d{2}$/.test(prox) || prox <= miniPeriodoKey(rmData.periodo))) rmData.prox_periodo = sig;
-}
-
 function rmSetCell(id, val){
   const cell = document.getElementById(id);
   if(!cell) return;
@@ -19915,38 +20041,31 @@ function rmSetCell(id, val){
 }
 
 function renderResumenMensual(){
-  rmCorregirProximo();
-  // Poblar inputs de período (normalizados a Title Case)
-  document.getElementById('rm-periodo').value = rmTitleCase(rmData.periodo || '');
-  document.getElementById('rm-prox-periodo').value = rmTitleCase(rmData.prox_periodo || '');
-
-  // Título — todo en mayúsculas para el encabezado del cuadro
-  const titulo = (rmData.periodo||'MAYO 2026').toUpperCase();
-  document.getElementById('rm-title-display').textContent = titulo;
+  const V = rmVista(), hoy = rmMesDeHoy(), actual = agYmd(new Date()).slice(0,7);
+  // Meses para elegir: los últimos 12, los que tengan algo guardado y el actual
+  const K = new Set([V.clave, actual, ...Array.from({length:12},(_,i)=>_ymMas(hoy,-i)), ...Object.keys(rmData.meses||{}).filter(k=>/^\d{4}-\d{2}$/.test(k))]);
+  document.getElementById('rm-periodo').innerHTML = [...K].sort().reverse().map(k=>`<option value="${k}"${k===V.clave?' selected':''}>${rmNombre(k)}</option>`).join('');
+  document.getElementById('rm-prox-periodo').innerHTML = [...new Set([1,2,3,4].map(n=>_ymMas(V.clave,n)).concat(V.prox_clave))].sort().map(k=>`<option value="${k}"${k===V.prox_clave?' selected':''}>${rmNombre(k)}</option>`).join('');
+  document.getElementById('rm-title-display').textContent = V.periodo.toUpperCase();
 
   // Fechas derivadas del período
-  const parsed = rmParsePeriodo(rmData.periodo||'MAYO 2026');
-  const fechaFin = parsed.fechaNum || parsed.fechaCierre;
+  const parsed = rmParsePeriodo(V.periodo), fechaFin = parsed.fechaNum;
   document.getElementById('rm-fecha-saldo').textContent = fechaFin;
   document.getElementById('rm-fecha-banco').textContent = fechaFin;
   document.getElementById('rm-rango-intereses').textContent = parsed.rango;
-
-  // Próxima facturación — capitalizar primer letra
-  const proxRaw = rmData.prox_periodo || 'Junio 2026';
-  const proxLabel = proxRaw.charAt(0).toUpperCase() + proxRaw.slice(1);
-  document.getElementById('rm-prox-label').textContent = proxLabel;
+  document.getElementById('rm-prox-label').textContent = V.prox_periodo;
 
   // Valores de celda
-  rmSetCell('rm-saldo-alumnos-cell', rmData.saldo_alumnos);
-  rmSetCell('rm-arancel-mensual-cell', rmData.arancel_mensual);
-  rmSetCell('rm-arancel-pef-cell', rmData.arancel_pef);
-  rmSetCell('rm-cc-cell', rmData.cuenta_corriente);
-  rmSetCell('rm-fima-cell', rmData.saldo_fima);
-  rmSetCell('rm-intereses-cell', rmData.intereses_fima);
+  rmSetCell('rm-saldo-alumnos-cell', V.saldo_alumnos);
+  rmSetCell('rm-arancel-mensual-cell', V.arancel_mensual);
+  rmSetCell('rm-arancel-pef-cell', V.arancel_pef);
+  rmSetCell('rm-cc-cell', V.cuenta_corriente);
+  rmSetCell('rm-fima-cell', V.saldo_fima);
+  rmSetCell('rm-intereses-cell', V.intereses_fima);
 
   // Totales calculados
-  const totalFact = (parseFloat(rmData.arancel_mensual)||0) + (parseFloat(rmData.arancel_pef)||0);
-  const totalBanco = (parseFloat(rmData.cuenta_corriente)||0) + (parseFloat(rmData.saldo_fima)||0);
+  const totalFact = (parseFloat(V.arancel_mensual)||0) + (parseFloat(V.arancel_pef)||0);
+  const totalBanco = (parseFloat(V.cuenta_corriente)||0) + (parseFloat(V.saldo_fima)||0);
   document.getElementById('rm-total-facturacion').textContent = rmFmt(totalFact);
   document.getElementById('rm-total-banco').textContent = rmFmt(totalBanco);
 }
@@ -19954,16 +20073,6 @@ function renderResumenMensual(){
 // Capitaliza primera letra, resto minúsculas (ej: "MAYO 2026" → "Mayo 2026")
 function rmTitleCase(str){
   return (str||'').toLowerCase().replace(/^\w/, c => c.toUpperCase());
-}
-
-function rmOnPeriodoChange(){
-  const antes = miniPeriodoKey(rmData.periodo);
-  rmData.periodo = rmTitleCase(document.getElementById('rm-periodo').value);
-  rmData.prox_periodo = rmTitleCase(document.getElementById('rm-prox-periodo').value);
-  // Al cambiar el período, la próxima facturación pasa sola al mes siguiente
-  if(miniPeriodoKey(rmData.periodo) !== antes) rmData.prox_periodo = rmMesSiguiente(rmData.periodo) || rmData.prox_periodo;
-  renderResumenMensual();
-  rmSave();
 }
 
 // Edición inline al hacer click en una celda
@@ -19976,7 +20085,7 @@ function rmEditCell(cellEl, field){
   if(cellEl.classList.contains('editing')) return;
   rmCurrentEdit = cellEl;
   cellEl.classList.add('editing');
-  const currentVal = parseFloat(rmData[field])||0;
+  const currentVal = rmVista()[field];
   const display = cellEl.querySelector('.rm-display');
   display.style.display = 'none';
 
@@ -19992,11 +20101,9 @@ function rmEditCell(cellEl, field){
 
   function commit(){
     const val = parseFloat(inp.value)||0;
-    rmData[field] = val;
-    rmSave();
-    renderResumenMensual();
     cellEl.classList.remove('editing');
     rmCurrentEdit = null;
+    if(val!==currentVal) rmGuardar(field, val); else renderResumenMensual();
   }
   inp.addEventListener('blur', commit);
   inp.addEventListener('keydown', e=>{
@@ -20016,28 +20123,29 @@ function rmCloseEdit(cellEl){
 // con los totales calculados), para el período cargado actualmente.
 function rmExportarExcel(){
   function doExport(){
-    const parsed = rmParsePeriodo(rmData.periodo||'');
+    const V = rmVista();
+    const parsed = rmParsePeriodo(V.periodo||'');
     const fechaFin = parsed.fechaNum || parsed.fechaCierre || '';
-    const totalFact = (parseFloat(rmData.arancel_mensual)||0) + (parseFloat(rmData.arancel_pef)||0);
-    const totalBanco = (parseFloat(rmData.cuenta_corriente)||0) + (parseFloat(rmData.saldo_fima)||0);
+    const totalFact = (parseFloat(V.arancel_mensual)||0) + (parseFloat(V.arancel_pef)||0);
+    const totalBanco = (parseFloat(V.cuenta_corriente)||0) + (parseFloat(V.saldo_fima)||0);
     const rows = [
-      [`Saldo alumnos al ${fechaFin}`, parseFloat(rmData.saldo_alumnos)||0],
-      ['Arancel mensual', parseFloat(rmData.arancel_mensual)||0],
-      ['Arancel PEF', parseFloat(rmData.arancel_pef)||0],
+      [`Saldo alumnos al ${fechaFin}`, parseFloat(V.saldo_alumnos)||0],
+      ['Arancel mensual', parseFloat(V.arancel_mensual)||0],
+      ['Arancel PEF', parseFloat(V.arancel_pef)||0],
       ['Total facturación', totalFact],
-      ['Cuenta corriente', parseFloat(rmData.cuenta_corriente)||0],
-      ['Saldo FIMA', parseFloat(rmData.saldo_fima)||0],
+      ['Cuenta corriente', parseFloat(V.cuenta_corriente)||0],
+      ['Saldo FIMA', parseFloat(V.saldo_fima)||0],
       ['Total banco', totalBanco],
-      ['Intereses FIMA', parseFloat(rmData.intereses_fima)||0],
+      ['Intereses FIMA', parseFloat(V.intereses_fima)||0],
     ];
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.aoa_to_sheet([
-      [`Resumen Mensual — ${(rmData.periodo||'').toUpperCase()}`], [],
+      [`Resumen Mensual — ${(V.periodo||'').toUpperCase()}`], [],
       ['Concepto','Valor'], ...rows
     ]);
     ws['!cols'] = [{wch:34},{wch:16}];
     XLSX.utils.book_append_sheet(wb, ws, 'Resumen mensual');
-    XLSX.writeFile(wb, `resumen_mensual_${(rmData.periodo||'periodo').replace(/\s+/g,'_')}_${new Date().toISOString().slice(0,10)}.xlsx`);
+    XLSX.writeFile(wb, `resumen_mensual_${(V.periodo||'periodo').replace(/\s+/g,'_')}_${new Date().toISOString().slice(0,10)}.xlsx`);
     showToast('Excel exportado');
   }
   if(typeof XLSX === 'undefined'){
@@ -20059,7 +20167,7 @@ function rmImprimir(){
     @media print {
       body > *:not(#tab-resumen-mensual) { display:none !important; }
       #tab-resumen-mensual { display:block !important; padding:20px !important; }
-      .rm-actions, .rm-period-row { display:none !important; }
+      .rm-actions, .rm-period-row, .rm-header-inputs { display:none !important; }
       .rm-val { cursor:default !important; }
     }
   `;
@@ -20690,6 +20798,24 @@ async function asistSave(){
   await window._fb.set(ASIST_KEY, _asistData);
 }
 
+// ── Desplegables: se abren hacia donde hay lugar y nunca quedan cortados ──
+function dropAcomodar(inp, dr){
+  if(getComputedStyle(dr).display==='none') return;
+  const r = inp.getBoundingClientRect(), abajo = innerHeight-r.bottom-(innerWidth<=768?72:10), arriba = r.top-10, subir = abajo<200 && arriba>abajo;
+  const w = Math.min(Math.max(r.width,280), innerWidth-16), x = Math.max(8, Math.min(r.left, innerWidth-w-8));
+  Object.assign(dr.style, {position:'fixed', right:'auto', bottom:'auto', width:w+'px', minWidth:'0', maxHeight:Math.max(120,Math.min(300,subir?arriba:abajo))+'px', zIndex:'9999', left:x+'px', top:'0px'});
+  const y = subir ? r.top-dr.offsetHeight-3 : r.bottom+3; dr.style.top = y+'px';
+  const q = dr.getBoundingClientRect(); // dentro de una ventana la posición puede quedar corrida: se corrige
+  if(Math.abs(q.top-y)>1) dr.style.top = (y-(q.top-y))+'px'; if(Math.abs(q.left-x)>1) dr.style.left = (x-(q.left-x))+'px';
+}
+(function(){
+  const D = [['asist-search-alumno','asist-drop-alumnos'],['caja-alumno-input','caja-alumno-dropdown'],['beca-alumno','beca-alumno-drop'],['prov-nombre','prov-suggest-list']]
+    .map(p=>p.map(i=>document.getElementById(i))).filter(p=>p[0]&&p[1]);
+  D.forEach(([i,d])=>{ const o = new MutationObserver(M=>{ if(M.some(m=>m.type==='childList')) d.scrollTop = 0; dropAcomodar(i,d); o.takeRecords(); }); o.observe(d,{childList:true,attributes:true,attributeFilter:['style','class']}); });
+  const todos = e=>D.forEach(([i,d])=>{ if(!e || e.target!==d) dropAcomodar(i,d); });
+  addEventListener('scroll', todos, true); addEventListener('resize', ()=>todos());
+})();
+
 // ── Búsqueda de alumno ────────────────────────────────────────
 function asistFiltrarAlumnos(){
   const q = document.getElementById('asist-search-alumno').value.toLowerCase().trim();
@@ -20700,9 +20826,10 @@ function asistFiltrarAlumnos(){
     ...alumnos,
     ...(alumnos.filter(a=>a.estado==='Baja').length ? [] : [])  // ya están en alumnos[]
   ];
-  const found = todosAlumnos.filter(a=>
-    normalizar(a.nombre).includes(normalizar(q))
-  ).slice(0, 15);
+  // primero los que tienen una palabra que empieza así ("da" → DAGNINO antes que SOLEDAD)
+  const nq = normalizar(q), empieza = a=>{ const n = normalizar(a.nombre); return n.startsWith(nq) ? 0 : n.includes(' '+nq) ? 1 : 2; };
+  const found = todosAlumnos.filter(a=>normalizar(a.nombre).includes(nq))
+    .sort((a,b)=>empieza(a)-empieza(b) || a.nombre.localeCompare(b.nombre)).slice(0, 15);
   if(!found.length){ drop.style.display='none'; return; }
   drop.innerHTML = found.map(a=>{
     const badge = a.estado==='Baja'
