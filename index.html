@@ -1806,7 +1806,7 @@ body{background:#F3F6F3;color:var(--tinta);line-height:1.45;font-variant-numeric
 .dd-item{border-radius:8px;padding:9px 12px}.dd-item:hover{background:#F0F4F1}.dd-item.active{background:var(--verde-suave);color:#0A5A25}
 /* ancho y títulos */
 .main{max-width:1600px;padding:20px 24px 0}
-#tab-becas,#tab-acuerdos,#tab-proveedores,#tab-conciliacion,#tab-presupuestos,#tab-debitos,#tab-bonos,#tab-archivos,#tab-impexp-global,#tab-resumen-mensual,#tab-anios,#tab-asistencias{max-width:1600px;margin:0 auto;padding:0 24px 24px}
+#tab-becas,#tab-acuerdos,#tab-proveedores,#tab-conciliacion,#tab-presupuestos,#tab-debitos,#tab-bonos,#tab-archivos,#tab-impexp-global,#tab-resumen-mensual,#tab-anios,#tab-agenda,#tab-asistencias{max-width:1600px;margin:0 auto;padding:0 24px 24px}
 .main>[id^="tab-"]{padding-left:0!important;padding-right:0!important}
 .page-head{margin:0 0 14px}
 .page-title{font-size:22px;letter-spacing:-.01em;gap:10px}
@@ -1930,7 +1930,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
  .subnav{box-shadow:none}
  body{padding-bottom:70px}
  .main{padding:14px 14px 0}
- #tab-becas,#tab-acuerdos,#tab-proveedores,#tab-conciliacion,#tab-presupuestos,#tab-debitos,#tab-bonos,#tab-archivos,#tab-impexp-global,#tab-resumen-mensual,#tab-anios,#tab-asistencias{padding-left:14px;padding-right:14px}
+ #tab-becas,#tab-acuerdos,#tab-proveedores,#tab-conciliacion,#tab-presupuestos,#tab-debitos,#tab-bonos,#tab-archivos,#tab-impexp-global,#tab-resumen-mensual,#tab-anios,#tab-agenda,#tab-asistencias{padding-left:14px;padding-right:14px}
  #stats-row{grid-template-columns:1fr 1fr;row-gap:10px;padding:12px 4px}#stats-row .stat{padding:0 12px}#stats-row .stat:nth-child(3){box-shadow:none}
  #stats-row .stat-value{font-size:19px}
  .stats-row-secondary{padding:10px 16px;gap:4px 18px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
@@ -1972,6 +1972,8 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
  #_fb-sync{position:absolute!important;right:14px;top:100%;z-index:5;margin:6px 0 0!important}
  #_fb-sync:not(:empty){background:#0E2B18!important}
 }
+.bulk-bar .btn:not(.success):not(.danger){background:#fff;color:#17211A;border-color:#fff}
+#stats-row-secondary .stats-secondary-item:first-child:not(:has(.val)){color:#4A564E;font-size:13px}
 </style>
 </head>
 <body data-tab="dashboard">
@@ -2051,6 +2053,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
         <button class="tab tab-group-btn" id="nav-dashboard" onclick="ddToggle('dd-general',event)"><i class="ti ti-layout-dashboard"></i>General</button>
         <div class="tab-dropdown" id="dd-general">
           <button class="dd-item" id="nav-dd-dashboard" onclick="switchTab('dashboard',this)"><i class="ti ti-layout-dashboard"></i>Resumen</button>
+          <button class="dd-item" id="nav-dd-agenda" onclick="switchTab('agenda',this)"><i class="ti ti-calendar-event"></i>Agenda</button>
           <button class="dd-item" id="nav-dd-indicadores" onclick="switchTab('indicadores',this)"><i class="ti ti-chart-bar"></i>Indicadores</button>
           <button class="dd-item" id="nav-dd-anios" onclick="switchTab('anios',this)"><i class="ti ti-calendar"></i>Años</button>
           <button class="dd-item" id="nav-dd-resumen-mensual" onclick="switchTab('resumen-mensual',this)"><i class="ti ti-calendar-stats"></i>Resumen Mensual</button>
@@ -2177,6 +2180,8 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
 
     <div class="bulk-bar" id="bulk-bar">
       <span id="bulk-count">0 seleccionados</span>
+      <button class="btn sm" id="bulk-todos" onclick="bulkSelTodos()" style="display:none"></button>
+      <button class="btn sm" onclick="bulkAbrirCambios()"><i class="ti ti-edit"></i>Cambiar datos</button>
       <button class="btn success sm" onclick="bulkPagar()"><i class="ti ti-check"></i>Marcar pagados</button>
       <button class="btn danger sm" onclick="bulkEliminar()"><i class="ti ti-trash"></i>Eliminar seleccionados</button>
       <button class="btn sm" onclick="clearSelection()"><i class="ti ti-x"></i>Limpiar selección</button>
@@ -2259,7 +2264,6 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
       <button class="btn sm" style="background:#fff;color:#333" onclick="inacClearSelection()"><i class="ti ti-x"></i>Limpiar selección</button>
     </div>
 
-    <div id="inac-stats-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px"></div>
     <div class="table-wrap">
       <table class="desk-alumnos"><colgroup><col style="width:36px"><col style="width:23%"><col style="width:19%"><col style="width:8%"><col style="width:24%"><col style="width:10%"><col style="width:145px"></colgroup>
         <thead>
@@ -5456,6 +5460,18 @@ function renderAlumnosActual(){
 // Helper: todos los alumnos inactivos (dados de baja), tengan o no carrera asignada
 function getInactivosReales(){ return alumnos.filter(a=>a.estado==='Baja'); }
 
+// En Inactivos el bloque de arriba muestra los totales de las bajas (antes convivían con los de activos y confundía)
+function renderStatsInactivos(inac, nActivos){
+  const conDeuda = inac.filter(a=>a.deuda>0).length, total = inac.reduce((s,a)=>s+a.deuda,0);
+  document.getElementById('stats-row').innerHTML = `
+    <div class="stat"><div class="stat-label">Total inactivos</div><div class="stat-value" style="color:#B4540A">${inac.length}</div></div>
+    <div class="stat"><div class="stat-label">Sin deuda</div><div class="stat-value success">${inac.length-conDeuda}</div></div>
+    <div class="stat stat-featured"><div class="stat-label">Con deuda</div><div class="stat-value danger">${conDeuda}</div></div>
+    <div class="stat stat-featured"><div class="stat-label">Deuda total de inactivos</div><div class="stat-value danger" title="${fmt(total)}">${fmt(total)}</div></div>`;
+  document.getElementById('stats-row-secondary').innerHTML = `<div class="stats-secondary-item">Totales solo de los alumnos dados de baja</div>
+    <div class="stats-secondary-item" style="cursor:pointer" onclick="document.getElementById('nav-dd-alumnos').click()"><span class="lbl">Alumnos activos</span><span class="val">${nActivos}</span></div>`;
+  flowMarkStats('stats-row',[{index:0,tab:'inactivos',value:'',label:'Ver todos los inactivos'},{index:1,tab:'inactivos',value:'sin',label:'Ver inactivos sin deuda'},{index:2,tab:'inactivos',value:'con',label:'Ver inactivos con deuda'}]);
+}
 function renderStats(){
   const futuros = alumnos.filter(a=>a.estado!=='Baja'&&(esFuturo(a)||matriculaNueva(a)>cicloCalendario()));
   const cicloFut = futuros.length ? Math.min(...futuros.map(a=>matriculaNueva(a)||Number(a.cicloIngreso))) : null;
@@ -5468,11 +5484,12 @@ function renderStats(){
   // Actualizar badge en el tab
   const tabInac = document.getElementById('tab-btn-inactivos');
   if(tabInac) tabInac.textContent = `Alumnos Inactivos${inactivos.length>0?' ('+inactivos.length+')':''}`;
+  if(tabActual==='inactivos'){ renderStatsInactivos(inactivos, activos.length); return; }
   document.getElementById('stats-row').innerHTML = `
     <div class="stat"><div class="stat-label">Total activos</div><div class="stat-value info">${activos.length}</div></div>
     <div class="stat"><div class="stat-label">Al día</div><div class="stat-value success">${alDia}</div></div>
     <div class="stat stat-featured"><div class="stat-label">Con deuda</div><div class="stat-value danger">${deben.length}</div></div>
-    <div class="stat stat-featured"><div class="stat-label">Deuda total</div><div class="stat-value danger" title="${fmt(totalDeuda)}">${fmt(totalDeuda)}</div></div>
+    <div class="stat stat-featured"><div class="stat-label">Deuda total de activos</div><div class="stat-value danger" title="${fmt(totalDeuda)}">${fmt(totalDeuda)}</div></div>
   `;
   const secEl = document.getElementById('stats-row-secondary');
   if(secEl){
@@ -5501,7 +5518,8 @@ function renderTable(){
   document.getElementById('btn-next').disabled = page>=pages;
   const selCount = selected.size;
   const bb = document.getElementById('bulk-bar');
-  if(selCount>0){bb.classList.add('show');document.getElementById('bulk-count').textContent=selCount+' seleccionados';}
+  { const faltan=filtered.filter(a=>!selected.has(a.id)).length, bt=document.getElementById('bulk-todos'); bt.style.display=selCount>0&&faltan>0?'':'none'; bt.textContent=`Seleccionar los ${total} de la lista`; }
+  if(selCount>0){bb.classList.add('show');document.getElementById('bulk-count').textContent=selCount+(selCount===1?' seleccionado':' seleccionados');}
   else bb.classList.remove('show');
 
   document.getElementById('tbody').innerHTML = slice.map((a, i)=>{
@@ -5876,7 +5894,7 @@ function switchTab(tab, el){
   if(ddEl) ddEl.classList.add('active');
   // Marcar el grupo padre como activo
   const groups = {
-    'dashboard':'nav-dashboard','indicadores':'nav-dashboard','anios':'nav-dashboard','resumen-mensual':'nav-dashboard',
+    'dashboard':'nav-dashboard','agenda':'nav-dashboard','indicadores':'nav-dashboard','anios':'nav-dashboard','resumen-mensual':'nav-dashboard',
     'alumnos':'nav-alumnos-group','inactivos':'nav-alumnos-group','resumen':'nav-alumnos-group',
     'becas':'nav-alumnos-group','asistencias':'nav-alumnos-group','acuerdos':'nav-alumnos-group',
     'aranceles':'nav-finanzas-group','cobranza':'nav-finanzas-group','caja':'nav-finanzas-group','conciliacion':'nav-finanzas-group',
@@ -5888,13 +5906,14 @@ function switchTab(tab, el){
   // Cerrar todos los dropdowns
   document.querySelectorAll('.tab-dropdown').forEach(d=>d.classList.remove('open'));
   // Mostrar/ocultar tabs
-  const tabs = ['dashboard','indicadores','alumnos','inactivos','resumen','aranceles','cobranza',
+  const tabs = ['dashboard','agenda','indicadores','alumnos','inactivos','resumen','aranceles','cobranza',
     'caja','acuerdos','becas','proveedores','presupuestos','conciliacion',
     'resumen-mensual','anios','archivos','asistencias','bonos','debitos','impexp-global'];
   tabs.forEach(t=>{
     const el = document.getElementById('tab-'+t);
     if(el) el.style.display = t===tab?'':'none';
   });
+  renderStats();
   if(tab==='alumnos')renderTable();
   if(tab==='dashboard') renderDashboard();
   if(tab==='indicadores'){ dashMesCobranzaSel = null; renderIndicadores(); }
@@ -5916,6 +5935,7 @@ function switchTab(tab, el){
   if(tab==='inactivos'){ buildInactivosCarreraFilter(); renderInactivosStats(); renderInactivos(); }
   if(tab==='resumen-mensual') renderResumenMensual();
   if(tab==='anios') renderAnios();
+  if(tab==='agenda') renderAgenda();
   if(tab==='archivos') archivosInit();
   if(tab==='debitos') debInit();
   if(tab==='asistencias') asistInit();
@@ -7288,6 +7308,107 @@ function bulkEliminar(){
   alumnos = alumnos.filter(x=>!selected.has(x.id));
   selected.clear();save();buildCarreraFilter();renderStats();renderAlumnosActual();
 }
+// ── Cambios a varios alumnos juntos ──────────────────────────────
+function bulkSelTodos(){ filtered.forEach(a=>selected.add(a.id)); renderTable(); }
+function bulkAlumnos(){ return alumnos.filter(a=>selected.has(a.id) && a.estado!=='Baja'); }
+function bulkAbrirCambios(){
+  const sel = bulkAlumnos();
+  if(!sel.length){ showToast('Seleccioná al menos un alumno','error'); return; }
+  const v = id=>document.getElementById(id);
+  ['bk-anio','bk-estado','bk-tipo','bk-desc','bk-monto','bk-obs'].forEach(id=>v(id).value='');
+  v('bk-obs-modo').value='sumar'; v('bk-pagada').checked = false;
+  v('bk-carrera').innerHTML = '<option value="">No cambiar</option>'+[...document.getElementById('ed-carrera').options].map(o=>`<option>${miniEsc(o.value||o.text)}</option>`).join('');
+  const m = String(mes||'').split(' ')[0]; if([...v('bk-mes').options].some(o=>o.value===m)) v('bk-mes').value = m;
+  v('bk-titulo').innerHTML = `<i class="ti ti-edit"></i> Cambiar datos de ${sel.length} alumno${sel.length!==1?'s':''}`;
+  v('bk-quienes-t').textContent = `Ver a quiénes (${sel.length})`;
+  v('bk-quienes').innerHTML = sel.map(a=>`${miniEsc(a.nombre)} · ${miniEsc(a.carrera||'Sin carrera')} ${miniEsc(a.anio||'')}`).join('<br>');
+  const vis = new Set(filtered.map(a=>a.id)), ocultos = sel.filter(a=>!vis.has(a.id)).length;
+  v('bk-aviso-ocultos').style.display = ocultos?'':'none';
+  v('bk-aviso-ocultos').textContent = `Ojo: ${ocultos} de los seleccionados no se ${ocultos===1?'ve':'ven'} con los filtros actuales, pero también se ${ocultos===1?'cambia':'cambian'}.`;
+  v('modal-bulk-cambios').querySelector('details').open = false;
+  v('modal-bulk-cambios').classList.add('open');
+  bulkPrever();
+}
+// Calcula cómo quedaría cada alumno sin tocar los datos; la vista previa y el guardado usan lo mismo
+function bulkCalcular(){
+  const val = id=>document.getElementById(id).value.trim();
+  const o = {carrera:val('bk-carrera'),anio:val('bk-anio'),estado:val('bk-estado'),tipo:val('bk-tipo'),mes:val('bk-mes'),desc:val('bk-desc'),monto:parseFloat(val('bk-monto'))||0,obs:val('bk-obs').replace(/</g,'‹').replace(/>/g,'›'),modo:val('bk-obs-modo'),repPagada:document.getElementById('bk-pagada').checked};
+  const tipoAr = (c,a)=>(c==='Educación Física'&&['1°','2°','3°'].includes(a))?'ef123':'general';
+  const R = {o, nuevos:[], carr:0, cuota:0, vacmat:0, conc:0, concTotal:0, yaTiene:[], sinMonto:0, obs:0, baja:0, becas:0, error:''};
+  if(o.tipo==='Otro' && (!o.desc || o.monto<=0)) R.error = 'Completá la descripción y el monto del concepto.';
+  bulkAlumnos().forEach(orig=>{
+    const a = JSON.parse(JSON.stringify(orig)); let toco = false;
+    if((o.carrera && a.carrera!==o.carrera) || (o.anio && a.anio!==o.anio)){
+      const antes = tipoAr(a.carrera,a.anio);
+      if(o.carrera) a.carrera = o.carrera;
+      if(o.anio) a.anio = o.anio;
+      R.carr++; toco = true;
+      if(tipoAr(a.carrera,a.anio)!==antes){ // mismo criterio que la ficha: solo cambia la cuota si pasa a otro arancel
+        if(esVacMat(a)) R.vacmat++;
+        else { const p = getBecaPctAlumno(a), ar = getCurrentArancel(tipoAr(a.carrera,a.anio)); a.cuota = p>0.001&&p<0.999 ? cuotaConBeca(p,ar) : ar.total; R.cuota++; }
+      }
+    }
+    if(o.tipo && !R.error){
+      const monto = o.monto>0 ? o.monto : (parseFloat(a.cuota)||0);
+      const igual = (a.conceptos||[]).some(c=>c.tipo===o.tipo && (o.tipo==='Cuota' ? c.mes===o.mes && !(c.pagado && o.repPagada) : !c.pagado && normalizar(c.descripcion||'')===normalizar(o.desc)));
+      if(igual) R.yaTiene.push(a.nombre);
+      else if(monto<=0) R.sinMonto++;
+      else {
+        const c = {tipo:o.tipo, pagado:false, monto}; if(o.tipo==='Cuota') c.mes = o.mes; if(o.desc) c.descripcion = o.desc;
+        const deudaAntes = a.deuda||0, sueltos = Math.abs((a.conceptos||[]).filter(x=>!x.pagado&&!esConceptoFuturo(a,x)).reduce((t,x)=>t+(x.monto||0),0)-deudaAntes)>0.01;
+        (a.conceptos = a.conceptos||[]).push(c);
+        if(sueltos){ // tiene deuda cargada a mano: se suma, no se pisa
+          a.deuda = Math.round((deudaAntes+monto)*100)/100; if(o.tipo==='Cuota') a.cuotasAdeudadas = (a.cuotasAdeudadas||0)+1; if(a.estado==='Al día') a.estado = 'Debe';
+        } else recalcDeuda(a);
+        R.conc++; R.concTotal += monto; toco = true;
+      }
+    }
+    if(o.obs){ const n = o.modo==='sumar'&&a.observaciones ? a.observaciones+' · '+o.obs : o.obs; if(n!==a.observaciones){ a.observaciones = n; R.obs++; toco = true; } }
+    if(o.estado==='Baja'){ a.estado = 'Baja'; a.fechaBaja = new Date().toLocaleDateString('es-AR'); a.acuerdo = null; a.cicloIngreso = null; a.cicloCargado = null; R.baja++; toco = true;
+      if([...BECAS_SOCIO.map(b=>b.alumno),...HIJOS_PROF.map(h=>h.hijo)].some(n=>n&&normalizar(n)===normalizar(a.nombre))) R.becas++; }
+    if(toco) R.nuevos.push(a);
+  });
+  return R;
+}
+function bulkPrever(){
+  const v = id=>document.getElementById(id), t = v('bk-tipo').value;
+  v('bk-mes-f').style.display = t==='Cuota'?'':'none'; v('bk-desc-f').style.display = t==='Otro'?'':'none'; v('bk-monto-f').style.display = t?'':'none';
+  if(t!=='Otro') v('bk-desc').value = '';
+  if(!t) v('bk-monto').value = '';
+  v('bk-pagada-f').style.display = t==='Cuota' && bulkAlumnos().some(a=>(a.conceptos||[]).some(c=>c.tipo==='Cuota'&&c.pagado&&c.mes===v('bk-mes').value)) ? 'flex' : 'none';
+  v('bk-monto-l').textContent = t==='Cuota' ? 'Monto ($) · vacío: la cuota de cada uno' : 'Monto ($)';
+  const R = bulkCalcular(), al = n=>`${n} alumno${n!==1?'s':''}`, li = [];
+  if(R.carr) li.push(`${al(R.carr)}: ${[R.o.carrera&&'carrera '+R.o.carrera, R.o.anio&&'año '+R.o.anio].filter(Boolean).join(' y ')}`);
+  if(R.cuota) li.push(`${al(R.cuota)}: también cambia la cuota mensual, por el arancel que les corresponde`);
+  if(R.vacmat) li.push(`${al(R.vacmat)} en Vacante o Matrícula: revisá el monto en su ficha`);
+  if(R.conc) li.push(`${al(R.conc)}: se agrega ${R.o.tipo==='Cuota'?'la cuota de '+R.o.mes:'"'+R.o.desc+'"'} (total ${fmt(R.concTotal)})`);
+  if(R.yaTiene.length) li.push(`${al(R.yaTiene.length)} ya ${R.yaTiene.length===1?'lo tiene':'lo tienen'} y no se repite: ${R.yaTiene.slice(0,5).join(', ')}${R.yaTiene.length>5?' y '+(R.yaTiene.length-5)+' más':''}`);
+  if(R.sinMonto) li.push(`${al(R.sinMonto)} sin cuota cargada: no se les agrega`);
+  if(R.obs) li.push(`${al(R.obs)}: observación`);
+  if(R.baja) li.push(`${al(R.baja)} ${R.baja===1?'pasa':'pasan'} a Inactivos${R.becas?`. ${R.becas} ${R.becas===1?'tiene':'tienen'} beca: sigue en la pestaña Becas hasta que la borres`:''}`);
+  v('bk-resumen').innerHTML = R.error ? miniEsc(R.error) : li.length ? '<ul>'+li.map(x=>`<li>${miniEsc(x)}</li>`).join('')+'</ul>' : '';
+  v('bk-aplicar').disabled = !!R.error || !R.nuevos.length;
+  v('bk-aplicar').textContent = R.nuevos.length&&!R.error ? `Aplicar a ${al(R.nuevos.length)}` : 'Aplicar';
+}
+function bulkAplicarCambios(){
+  const R = bulkCalcular();
+  if(R.error || !R.nuevos.length || guardadoBloqueado()) return;
+  if(R.baja && !confirm(`¿Dar de baja a ${R.baja} alumno${R.baja!==1?'s':''}?`)) return;
+  const nuevos = new Map(R.nuevos.map(a=>[a.id,a])), antes = new Map();
+  alumnos = alumnos.map(a=>{ const n = nuevos.get(a.id); if(!n) return a; antes.set(a.id, JSON.stringify(a)); return n; });
+  const despues = new Map(R.nuevos.map(a=>[a.id, JSON.stringify(a)]));
+  const refrescar = ()=>{ sortAlumnos(); save(); buildCarreraFilter(); renderStats(); renderAlumnosActual(); };
+  selected.clear(); refrescar();
+  closeModal('modal-bulk-cambios');
+  mostrarDeshacer(`Se ${R.nuevos.length===1?'cambió 1 alumno':'cambiaron '+R.nuevos.length+' alumnos'}`, ()=>{
+    if(guardadoBloqueado()) return;
+    let no = 0;
+    // Si a alguno se le cargó algo después (un pago, por ejemplo), no se pisa
+    alumnos = alumnos.map(a=>{ if(!antes.has(a.id)) return a; if(JSON.stringify(a)!==despues.get(a.id)){ no++; return a; } return JSON.parse(antes.get(a.id)); });
+    refrescar();
+    showToast(no ? `Se deshizo, salvo en ${no} que tuvo otros cambios después` : 'Cambios deshechos', no?'warn':'success');
+  }, 15000);
+}
 function saveObs(id, val){
   const a = alumnos.find(x=>x.id===id);
   if(a){a.observaciones=val;save();}
@@ -7431,19 +7552,7 @@ function buildInactivosCarreraFilter(){
   sel.value = actual;
 }
 
-function renderInactivosStats(){
-  const inac = getInactivosReales();
-  const conDeuda = inac.filter(a=>a.deuda>0);
-  const totalDeuda = inac.reduce((s,a)=>s+a.deuda,0);
-  document.getElementById('inac-stats-row').innerHTML = `
-    <div class="stat"><div class="stat-label">Total inactivos</div><div class="stat-value" style="color:#B4540A">${inac.length}</div></div>
-    <div class="stat"><div class="stat-label">Con deuda pendiente</div><div class="stat-value danger">${conDeuda.length}</div></div>
-    <div class="stat"><div class="stat-label">Sin deuda</div><div class="stat-value success">${inac.length - conDeuda.length}</div></div>
-    <div class="stat"><div class="stat-label">Deuda total bajas</div><div class="stat-value danger">${fmt(totalDeuda)}</div></div>
-  `;
-  flowMarkStats('inac-stats-row',[{index:0,tab:'inactivos',value:'',label:'Ver todos los inactivos'},{index:1,tab:'inactivos',value:'con',label:'Ver inactivos con deuda'},{index:2,tab:'inactivos',value:'sin',label:'Ver inactivos sin deuda'},{index:3,tab:'inactivos',value:'con',label:'Ver inactivos con deuda'}]);
-
-}
+function renderInactivosStats(){ if(tabActual==='inactivos') renderStats(); }
 
 // ── Selección múltiple inactivos ──────────────────────────────────────────────
 let inacSelected = new Set();
@@ -8798,6 +8907,11 @@ function renderDashboard(){
     const dd = Math.round((acsProximo._fv-hoyP)/86400000);
     alertas.push({type:'warn', tab:()=>dashIrTab('acuerdos'), msg:`Acuerdo de pago de ${acsProximo.nombre} vence ${dd===0?'hoy':dd===1?'mañana':'en '+dd+' días'}`});
   }
+  // Agenda: tareas propias de hoy o atrasadas
+  const agPend = agendaPendientes();
+  if(agPend.length) alertas.push({type:'warn', tab:()=>dashIrTab('agenda'), msg: agPend.length===1
+    ? `Agenda: ${miniEsc(agPend[0].titulo)} ${agPend[0].fecha===agYmd(new Date())?'(hoy)':'(era el '+agCorta(agPend[0].fecha)+')'}`
+    : `Agenda: ${agPend.length} tareas para hoy o atrasadas`});
   if(alertas.length===0) alertas.push({type:'ok', msg:'Todo en orden. Sin alertas críticas.'});
   // Lo que pide acción primero: rojo, amarillo, info y al final lo que está bien
   const _ordenAl = {danger:0, warn:1, info:2, ok:3};
@@ -17602,6 +17716,43 @@ function mostrarPPError(msg){
 #cambio-ok{color:#0A7A2F;font-size:13px;min-height:16px;margin-top:4px;display:none}
 </style>
 
+<!-- TAB AGENDA -->
+<div id="tab-agenda" style="display:none">
+  <div class="page-head">
+    <div><h2 class="page-title"><i class="ti ti-calendar-event"></i>Agenda</h2>
+      <p style="font-size:13px;color:#5B675F;margin:4px 0 0">Las facturas y los acuerdos aparecen solos. Vos agregás tus tareas.</p></div>
+    <button class="btn primary" onclick="agAbrir()"><i class="ti ti-plus"></i>Agregar tarea</button>
+  </div>
+  <div class="ag-barra">
+    <button class="btn" onclick="agMover(-1)" aria-label="Mes anterior"><i class="ti ti-chevron-left" style="margin:0"></i></button>
+    <h3 id="ag-titulo" aria-live="polite"></h3>
+    <button class="btn" onclick="agMover(1)" aria-label="Mes siguiente"><i class="ti ti-chevron-right" style="margin:0"></i></button>
+    <button class="btn" onclick="agHoy()">Hoy</button>
+    <div class="ag-filtros">
+      <label class="ag-propia"><input type="checkbox" id="ag-f-propia" checked onchange="renderAgenda()"><span class="ag-punto"></span>Mis tareas</label>
+      <label class="ag-factura"><input type="checkbox" id="ag-f-factura" checked onchange="renderAgenda()"><span class="ag-punto"></span>Facturas</label>
+      <label class="ag-acuerdo"><input type="checkbox" id="ag-f-acuerdo" checked onchange="renderAgenda()"><span class="ag-punto"></span>Acuerdos</label>
+    </div>
+  </div>
+  <div class="ag-cuerpo"><div class="ag-mes" id="ag-mes"></div><div class="ag-lado" id="ag-lado"></div></div>
+</div>
+<div class="overlay" id="modal-agenda">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ag-m-titulo" style="max-width:460px">
+    <h2 id="ag-m-titulo">Agregar tarea</h2>
+    <div class="field"><label for="ag-texto">Qué hay que hacer</label><input id="ag-texto" maxlength="120" placeholder="Ej: Presentar débitos al banco"></div>
+    <div class="bk-dos">
+      <div class="field"><label for="ag-fecha">Fecha</label><input id="ag-fecha" type="date"></div>
+      <div class="field"><label for="ag-repite">Se repite</label><select id="ag-repite"><option value="no">No</option><option value="semana">Todas las semanas</option><option value="mes">Todos los meses</option><option value="anio">Todos los años</option></select></div>
+    </div>
+    <div class="field"><label for="ag-nota">Nota (opcional)</label><textarea id="ag-nota" maxlength="600"></textarea></div>
+    <div class="modal-actions">
+      <button class="btn danger" id="ag-borrar" onclick="agEliminar()" style="margin-right:auto"><i class="ti ti-trash"></i>Eliminar</button>
+      <button class="btn" onclick="closeModal('modal-agenda')">Cancelar</button>
+      <button class="btn primary" onclick="agGuardarTarea()">Guardar</button>
+    </div>
+  </div>
+</div>
+
 <!-- TAB AÑOS -->
 <div id="tab-anios" style="display:none;padding:16px;max-width:1400px;margin:0 auto">
   <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;flex-wrap:wrap;gap:10px">
@@ -17892,6 +18043,37 @@ function mostrarPPError(msg){
   </div>
 </div>
 
+<!-- MODAL cambios a varios alumnos -->
+<div class="overlay" id="modal-bulk-cambios">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="bk-titulo" style="max-width:600px">
+    <h2 id="bk-titulo"><i class="ti ti-edit"></i> Cambiar datos</h2>
+    <p style="font-size:13px;color:#4A564E;margin:0 0 10px">Completá solo lo que quieras cambiar. Lo demás queda como está.</p>
+    <details class="bk-quienes"><summary id="bk-quienes-t"></summary><div id="bk-quienes"></div></details>
+    <div id="bk-aviso-ocultos" class="bk-aviso" style="display:none"></div>
+    <div class="bk-dos">
+      <div class="field"><label for="bk-carrera">Carrera</label><select id="bk-carrera" onchange="bulkPrever()"></select></div>
+      <div class="field"><label for="bk-anio">Año</label><select id="bk-anio" onchange="bulkPrever()"><option value="">No cambiar</option><option>1°</option><option>2°</option><option>3°</option><option>4°</option></select></div>
+    </div>
+    <div class="field"><label for="bk-estado">Estado</label><select id="bk-estado" onchange="bulkPrever()"><option value="">No cambiar</option><option value="Baja">Dar de baja (pasan a Inactivos)</option></select></div>
+    <div class="bk-dos">
+      <div class="field"><label for="bk-tipo">Agregar concepto</label><select id="bk-tipo" onchange="bulkPrever()"><option value="">No agregar</option><option value="Cuota">Cuota</option><option value="Otro">Otro</option></select></div>
+      <div class="field" id="bk-mes-f" style="display:none"><label for="bk-mes">Mes</label><select id="bk-mes" onchange="bulkPrever()"><option>Enero</option><option>Febrero</option><option>Marzo</option><option>Abril</option><option>Mayo</option><option>Junio</option><option>Julio</option><option>Agosto</option><option>Septiembre</option><option>Octubre</option><option>Noviembre</option><option>Diciembre</option></select></div>
+      <div class="field" id="bk-desc-f" style="display:none"><label for="bk-desc">Descripción</label><input id="bk-desc" placeholder="Ej: Materiales" oninput="bulkPrever()"></div>
+      <div class="field" id="bk-monto-f" style="display:none"><label for="bk-monto" id="bk-monto-l">Monto ($)</label><input id="bk-monto" type="number" min="0" step="0.01" oninput="bulkPrever()"></div>
+    </div>
+    <label id="bk-pagada-f" style="display:none;align-items:center;gap:8px;font-size:14px;margin-bottom:12px"><input type="checkbox" id="bk-pagada" onchange="bulkPrever()"> <span>Agregarla también a los que ya pagaron ese mes (por ejemplo, si era de otro año)</span></label>
+    <div class="bk-dos">
+      <div class="field"><label for="bk-obs">Observación</label><input id="bk-obs" placeholder="Ej: Avisado el 30/12" oninput="bulkPrever()"></div>
+      <div class="field"><label for="bk-obs-modo">Si ya tiene una observación</label><select id="bk-obs-modo"><option value="sumar">Agregar al final</option><option value="reemplazar">Reemplazarla</option></select></div>
+    </div>
+    <div id="bk-resumen" class="bk-resumen" role="status"></div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('modal-bulk-cambios')">Cancelar</button>
+      <button class="btn primary" id="bk-aplicar" onclick="bulkAplicarCambios()" disabled>Aplicar</button>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL eliminar varios registros -->
 <div class="overlay" id="modal-asist-eliminar" style="display:none;align-items:center;justify-content:center">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="asist-elim-titulo" style="max-width:640px;max-height:88vh;display:flex;flex-direction:column">
@@ -17922,6 +18104,35 @@ function mostrarPPError(msg){
 </div>
 
 <style>
+.bk-dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 12px}
+.bk-quienes{border:1px solid #DDE4DE;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:14px}.bk-quienes summary{cursor:pointer;font-weight:600}
+#bk-quienes{max-height:130px;overflow-y:auto;margin-top:6px;color:#4A564E;line-height:1.6}
+.bk-aviso{background:#FFF6DE;color:#7A4D00;border-radius:8px;padding:8px 12px;font-size:14px;margin-bottom:12px}
+.bk-resumen{background:#F7FAF7;border-radius:8px;padding:10px 12px;font-size:14px;line-height:1.55}.bk-resumen:empty{display:none}.bk-resumen ul{margin:0;padding-left:18px}
+#bk-aplicar:disabled{opacity:.45;cursor:not-allowed}
+/* agenda */
+.ag-barra{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.ag-barra h3{margin:0 8px;font-size:16px;min-width:150px;text-align:center}
+.ag-filtros{margin-left:auto;display:flex;gap:14px;flex-wrap:wrap;font-size:14px}.ag-filtros label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.ag-cuerpo{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.ag-mes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:#fff;border:1px solid #DDE4DE;border-radius:12px;overflow:hidden}
+.ag-dn{padding:8px 4px;text-align:center;font-size:13px;font-weight:600;color:#4A564E;border-bottom:1px solid #DDE4DE}
+.ag-dia{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-right:1px solid #EAEFEB;border-bottom:1px solid #EAEFEB;min-height:92px;padding:6px;cursor:pointer;overflow:hidden}
+.ag-dia:hover{background:#F7FAF7}.ag-dia.fuera{color:#5B675F;background:#FAFCFA}.ag-dia.sel{box-shadow:inset 0 0 0 2px #2d7a4f}
+.ag-num{align-self:flex-start;display:inline-grid;place-items:center;min-width:24px;height:24px;font-size:14px;border-radius:12px}.ag-dia.hoy .ag-num{background:#0A6B2B;color:#fff;font-weight:700}
+.ag-it{display:block;font-size:12px;line-height:1.35;border-radius:4px;padding:1px 5px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:color-mix(in srgb,var(--ac) 12%,#fff);color:var(--ac)}
+.ag-it.hecho{text-decoration:line-through;opacity:.6}.ag-mas{font-size:12px;color:#4A564E;margin-top:2px}
+.ag-factura{--ac:#94420A}.ag-acuerdo{--ac:#1D62B0}.ag-propia{--ac:#0A6B2B}
+.ag-punto{width:10px;height:10px;border-radius:50%;background:var(--ac);flex:none}
+.ag-lado{display:grid;gap:12px}.ag-caja{background:#fff;border:1px solid #DDE4DE;border-radius:12px;padding:14px}
+.ag-caja h4{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ag-fila{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid #EAEFEB;font-size:14px}.ag-fila>div{flex:1;min-width:0}
+.ag-fila .ag-punto{margin-top:5px}.ag-fila input{width:18px;height:18px;margin-top:1px;accent-color:#0A6B2B;flex:none}
+.ag-fila small{display:block;color:#4A564E;font-size:13px;margin-top:2px;overflow-wrap:anywhere}.ag-fila.hecho strong{text-decoration:line-through;color:#5B675F}
+.ag-tit{background:none;border:0;padding:0;font:inherit;font-weight:600;text-align:left;cursor:pointer;color:inherit;overflow-wrap:anywhere}.ag-tit:hover{text-decoration:underline}
+.ag-monto{font-weight:600;white-space:nowrap}.ag-vacio{color:#5B675F;font-size:14px;padding:6px 0}
+@media(max-width:1000px){.ag-cuerpo{grid-template-columns:1fr}}
+@media(max-width:700px){.ag-dia{min-height:52px;padding:4px 2px;flex-flow:row wrap;justify-content:center;align-content:flex-start}.ag-num{margin:0 calc(50% - 13px)}.ag-dia .ag-it{display:inline-block;width:7px;height:7px;padding:0;margin:3px 1px 0;border-radius:50%;background:var(--ac);font-size:0}.ag-mas{display:none}.ag-filtros{margin-left:0}.ag-barra h3{min-width:0;flex:1}}
 #asist-selector-grid{position:relative}
 #modal-asist-eliminar{z-index:1100}
 .asist-elim-todos{display:flex;align-items:center;gap:10px;padding:8px 12px;font-size:14px;font-weight:600;cursor:pointer;border-bottom:1px solid #DDE4DE}
@@ -18968,6 +19179,127 @@ async function mfaDesactivar(){
   }
   mfaRenderEstado();
   showToast('Verificación en dos pasos desactivada', 'error');
+}
+
+// ── AGENDA ─────────────────────────────────────────────────────
+// Tareas propias: [{id,titulo,fecha:'AAAA-MM-DD',repite:'no|semana|mes|anio',nota,hechas:['AAAA-MM-DD']}]
+// Las facturas de Proveedores y los Acuerdos no se copian: se leen de su lugar cada vez.
+const AGENDA_KEY = 'iscm_agenda_v1';
+let _agenda = [], _agLista = false, _agMes = null, _agSel = null, _agEdit = null;
+(async ()=>{
+  await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); });
+  if(!window._fb) return;
+  const poner = d=>{ _agenda = (Array.isArray(d)?d:[]).filter(e=>e&&e.id&&/^\d{4}-\d{2}-\d{2}$/.test(e.fecha||'')); _agLista = true;
+    if(tabActual==='agenda') renderAgenda(); else if(tabActual==='dashboard' && sesionActual && alumnos.length) renderDashboard(); };
+  // Hasta no haber leído la nube no se deja guardar: así nunca se pisa lo que ya había
+  const leer = async ()=>{ try{ poner(await window._fb.get(AGENDA_KEY)); window._fb.listen(AGENDA_KEY, poner); }catch(e){ setTimeout(leer, 15000); } };
+  leer();
+})();
+async function agSave(){
+  try{ await window._fb.set(AGENDA_KEY, _agenda); }
+  catch(e){ showToast('La agenda todavía no se guardó en la nube. Revisá la conexión y no cierres la app.','error',7000); }
+}
+function agPuede(){ if(_agLista) return true; showToast('Todavía no se pudo leer la agenda de la nube. Probá en unos segundos.','error'); return false; }
+const agYmd = d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const agDate = s=>new Date(s+'T00:00:00');
+const agMas = (s,n)=>{ const d = agDate(s); d.setDate(d.getDate()+n); return agYmd(d); };
+const agCorta = s=>s.slice(8)+'/'+s.slice(5,7);
+const AG_MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+function agFechas(e, desde, hasta){
+  const out = [], base = agDate(e.fecha);
+  if(e.repite==='semana'){
+    let f = e.fecha;
+    if(f<desde) f = agMas(f, Math.ceil(Math.round((agDate(desde)-base)/86400000)/7)*7);
+    for(; f<=hasta; f=agMas(f,7)) out.push(f);
+  } else if(e.repite==='mes' || e.repite==='anio'){
+    const ini = agDate(desde>e.fecha?desde:e.fecha), fin = agDate(hasta), dia = base.getDate();
+    for(let y=ini.getFullYear(), m=ini.getMonth(); y<fin.getFullYear() || (y===fin.getFullYear()&&m<=fin.getMonth()); m===11?(m=0,y++):m++){
+      if(e.repite==='anio' && m!==base.getMonth()) continue;
+      const f = agYmd(new Date(y, m, Math.min(dia, new Date(y,m+1,0).getDate()))); // día 31 en un mes corto: el último día
+      if(f>=desde && f<=hasta && f>=e.fecha) out.push(f);
+    }
+  } else if(e.fecha>=desde && e.fecha<=hasta) out.push(e.fecha);
+  return out;
+}
+function agPropias(desde, hasta){
+  return _agenda.flatMap(e=>agFechas(e,desde,hasta).map(f=>({tipo:'propia',fecha:f,titulo:e.titulo,sub:e.nota||'',ref:e.id,repite:e.repite,hecho:(e.hechas||[]).includes(f)})));
+}
+function agendaPendientes(){ const hoy = agYmd(new Date()); return agPropias(agMas(hoy,-60),hoy).filter(x=>!x.hecho); }
+function agItems(desde, hasta){
+  const ver = t=>document.getElementById('ag-f-'+t).checked, L = [], ok = f=>/^\d{4}-\d{2}-\d{2}$/.test(f||'')&&f>=desde&&f<=hasta;
+  if(ver('propia')) L.push(...agPropias(desde,hasta));
+  if(ver('factura')) proveedores.forEach(p=>{ if(p.pagado!=='SI' && !p.esperando && !provOcultos.has(p.id) && ok(p.fechaVencimiento)) L.push({tipo:'factura',fecha:p.fechaVencimiento,titulo:p.nombre||'Factura',sub:'Factura'+(p.nFactura?' '+p.nFactura:''),monto:p.precio,ref:p.id}); });
+  if(ver('acuerdo')) alumnos.forEach(a=>{ if(a.estado==='Acuerdo' && a.acuerdo && ok(a.acuerdo.fecha)) L.push({tipo:'acuerdo',fecha:a.acuerdo.fecha,titulo:a.nombre,sub:'Acuerdo de pago',monto:a.acuerdo.monto,ref:a.id}); });
+  const ord = {propia:0,acuerdo:1,factura:2};
+  return L.sort((a,b)=>a.fecha.localeCompare(b.fecha) || ord[a.tipo]-ord[b.tipo] || String(a.titulo).localeCompare(String(b.titulo)));
+}
+function agMover(n){ const [y,m] = _agMes.split('-').map(Number); const d = new Date(y, m-1+n, 1); _agMes = agYmd(d).slice(0,7); _agSel = _agMes===agYmd(new Date()).slice(0,7) ? agYmd(new Date()) : _agMes+'-01'; renderAgenda(); }
+function agHoy(){ _agSel = agYmd(new Date()); _agMes = _agSel.slice(0,7); renderAgenda(); }
+function agElegir(f){ _agSel = f; _agMes = f.slice(0,7); renderAgenda(); document.querySelector(`#ag-mes [data-f="${f}"]`)?.focus({preventScroll:true}); }
+function renderAgenda(){
+  const hoy = agYmd(new Date());
+  if(!_agMes){ _agMes = hoy.slice(0,7); _agSel = hoy; }
+  const [y,m] = _agMes.split('-').map(Number), primero = new Date(y,m-1,1), corr = (primero.getDay()+6)%7;
+  const ini = agYmd(new Date(y,m-1,1-corr)), filas = Math.ceil((corr+new Date(y,m,0).getDate())/7), fin = agMas(ini, filas*7-1);
+  document.getElementById('ag-titulo').textContent = AG_MESES[m-1]+' '+y;
+  const porDia = {}; agItems(ini,fin).forEach(x=>(porDia[x.fecha]=porDia[x.fecha]||[]).push(x));
+  let h = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'].map(d=>`<div class="ag-dn">${d}</div>`).join('');
+  for(let i=0;i<filas*7;i++){
+    const f = agMas(ini,i), L = porDia[f]||[];
+    h += `<button type="button" class="ag-dia${f.slice(0,7)!==_agMes?' fuera':''}${f===hoy?' hoy':''}${f===_agSel?' sel':''}" data-f="${f}" onclick="agElegir('${f}')" aria-label="${Number(f.slice(8))} de ${AG_MESES[Number(f.slice(5,7))-1]}, ${L.length} ${L.length===1?'vencimiento':'vencimientos'}"><span class="ag-num">${Number(f.slice(8))}</span>`
+      + L.slice(0,3).map(x=>`<span class="ag-it ag-${x.tipo}${x.hecho?' hecho':''}">${miniEsc(x.titulo)}</span>`).join('')
+      + (L.length>3?`<span class="ag-mas">+${L.length-3} más</span>`:'')+'</button>';
+  }
+  document.getElementById('ag-mes').innerHTML = h;
+  const venc = agItems('2000-01-01',agMas(hoy,-1)).filter(x=>!x.hecho && (x.tipo!=='propia' || x.fecha>=agMas(hoy,-60)));
+  const prox = agItems(agMas(hoy,1),agMas(hoy,7)).filter(x=>!x.hecho), dia = agItems(_agSel,_agSel);
+  window._agFilas = [];
+  const fila = (x,conFecha)=>{ const i = window._agFilas.push(x)-1;
+    return `<div class="ag-fila ag-${x.tipo}${x.hecho?' hecho':''}">${x.tipo==='propia'?`<input type="checkbox" ${x.hecho?'checked':''} onchange="agHecho(${i},this.checked)" aria-label="Hecha: ${miniEsc(x.titulo)}">`:'<span class="ag-punto"></span>'}<div><button type="button" class="ag-tit" onclick="agIr(${i})"><strong>${miniEsc(x.titulo)}</strong></button><small>${conFecha?agCorta(x.fecha)+(x.sub?' · ':''):''}${miniEsc(x.sub)}</small></div>${x.monto?`<span class="ag-monto">${fmt(x.monto)}</span>`:''}</div>`; };
+  const caja = (t,L,conFecha,vacio,extra='')=>`<div class="ag-caja"><h4><span>${t}</span>${extra}</h4>${L.slice(0,30).map(x=>fila(x,conFecha)).join('')||`<div class="ag-vacio">${vacio}</div>`}${L.length>30?`<div class="ag-vacio">y ${L.length-30} más</div>`:''}</div>`;
+  const ds = agDate(_agSel);
+  document.getElementById('ag-lado').innerHTML =
+    caja(_agSel===hoy?'Hoy':ds.toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long'}).replace(/^./,c=>c.toUpperCase()), dia, false, 'No hay nada para este día.', `<button class="btn sm" onclick="agAbrir()"><i class="ti ti-plus"></i>Agregar</button>`)
+    + (venc.length?caja(`<span style="color:#B42318">Atrasado (${venc.length})</span>`, venc, true, ''):'')
+    + caja('Próximos 7 días', prox, true, 'Nada para los próximos 7 días.');
+}
+function agIr(i){
+  const x = window._agFilas[i]; if(!x) return;
+  if(x.tipo==='propia') agAbrir(x.ref);
+  else if(x.tipo==='acuerdo') openEdit(x.ref);
+  else { dashIrTab('proveedores'); const b = document.getElementById('prov-search'); if(b){ ['prov-fil-factura','prov-fil-pagado'].forEach(id=>{const e=document.getElementById(id); if(e) e.value='';}); b.value = x.titulo; provPage = 1; renderProveedores(); } }
+}
+function agHecho(i, si){
+  const x = window._agFilas[i], e = x && _agenda.find(t=>t.id===x.ref);
+  if(!e || !agPuede()){ renderAgenda(); return; }
+  e.hechas = (e.hechas||[]).filter(f=>f!==x.fecha); if(si) e.hechas.push(x.fecha);
+  renderAgenda(); agSave();
+}
+function agAbrir(id=null){
+  if(!agPuede()) return;
+  const e = id===null ? null : _agenda.find(t=>t.id===id); _agEdit = e ? e.id : null;
+  document.getElementById('ag-m-titulo').textContent = e?'Editar tarea':'Agregar tarea';
+  document.getElementById('ag-texto').value = e?e.titulo:''; document.getElementById('ag-fecha').value = e?e.fecha:(_agSel||agYmd(new Date()));
+  document.getElementById('ag-repite').value = e?(e.repite||'no'):'no'; document.getElementById('ag-nota').value = e?(e.nota||''):'';
+  document.getElementById('ag-borrar').style.display = e?'':'none';
+  document.getElementById('modal-agenda').classList.add('open'); document.getElementById('ag-texto').focus();
+}
+function agGuardarTarea(){
+  const titulo = document.getElementById('ag-texto').value.trim(), fecha = document.getElementById('ag-fecha').value;
+  if(!titulo){ showToast('Escribí qué hay que hacer','error'); return; }
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)){ showToast('Elegí la fecha','error'); return; }
+  if(!agPuede()) return;
+  const datos = {titulo, fecha, repite:document.getElementById('ag-repite').value, nota:document.getElementById('ag-nota').value.trim()};
+  const e = _agEdit===null ? null : _agenda.find(t=>t.id===_agEdit);
+  if(e) Object.assign(e, datos); else _agenda.push({id:Date.now(), ...datos, hechas:[]});
+  _agSel = fecha; _agMes = fecha.slice(0,7);
+  closeModal('modal-agenda'); renderAgenda(); agSave(); showToast(e?'Tarea actualizada':'Tarea agregada');
+}
+function agEliminar(){
+  const e = _agenda.find(t=>t.id===_agEdit); if(!e || !agPuede()) return;
+  if(e.repite && e.repite!=='no' && !confirm('Esta tarea se repite. ¿Eliminar todas las repeticiones?')) return;
+  _agenda = _agenda.filter(t=>t.id!==e.id); closeModal('modal-agenda'); renderAgenda(); agSave();
+  mostrarDeshacer('Tarea eliminada', ()=>{ if(!_agenda.some(t=>t.id===e.id)) _agenda.push(e); renderAgenda(); agSave(); });
 }
 
 // ── RESUMEN MENSUAL ────────────────────────────────────────────
@@ -20852,22 +21184,25 @@ async function asistGuardarAviso(){
   try{ await asistSave(); return true; }
   catch(e){ showToast('El cambio todavía no llegó a la nube. Revisá la conexión y no cierres la app.','error',7000); return false; }
 }
-function asistMostrarDeshacer(borrados){
+function mostrarDeshacer(texto, fn, ms=12000){
   document.getElementById('asist-deshacer')?.remove();
   const d = document.createElement('div');
   d.id = 'asist-deshacer'; d.setAttribute('role','status');
-  d.innerHTML = `<span>${borrados.length===1?'Se eliminó 1 registro':'Se eliminaron '+borrados.length+' registros'}</span><button type="button">Deshacer</button>`;
-  const t = setTimeout(()=>d.remove(), 12000);
-  d.querySelector('button').onclick = async ()=>{
-    clearTimeout(t); d.remove();
+  d.innerHTML = '<span></span><button type="button">Deshacer</button>';
+  d.firstChild.textContent = texto;
+  const t = setTimeout(()=>d.remove(), ms);
+  d.querySelector('button').onclick = ()=>{ clearTimeout(t); d.remove(); fn(); };
+  document.body.appendChild(d);
+}
+function asistMostrarDeshacer(borrados){
+  mostrarDeshacer(borrados.length===1?'Se eliminó 1 registro':'Se eliminaron '+borrados.length+' registros', async ()=>{
     const hay = new Set(_asistData.map(r=>r.id));
     // Si mientras tanto se volvió a cargar ese mes, gana lo nuevo
     const vuelven = borrados.filter(r=>!hay.has(r.id) && !_asistData.some(x=>String(x.alumnoId)===String(r.alumnoId) && miniPeriodoKey(x.periodo)===miniPeriodoKey(r.periodo)));
     _asistData = [..._asistData, ...vuelven];
     asistRefrescar();
     if(await asistGuardarAviso()) showToast(vuelven.length===1?'Registro recuperado':vuelven.length+' registros recuperados');
-  };
-  document.body.appendChild(d);
+  });
 }
 
 function asistMenuExportar(tipo, ref, anchorEl){
@@ -22350,7 +22685,8 @@ function bonosPrint(){
     'iscm_prov_benef_v1',
     'iscm_presupuestos_v1',
     'iscm_becas_reset_fecha',
-    'iscm_conc_feriados_v1'
+    'iscm_conc_feriados_v1',
+    'iscm_agenda_v1'
   ];
   const ARCH_FILE_PFX_IE = 'iscm_arch_file_';
 
