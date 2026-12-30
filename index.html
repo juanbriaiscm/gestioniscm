@@ -290,6 +290,7 @@ body[data-tab="dashboard"] #stats-row,body[data-tab="dashboard"] #stats-row-seco
 .dash-cob-label{height:11px;font-size:11px;color:#5B675F;text-align:center;white-space:nowrap;overflow:hidden;max-width:30px;text-overflow:ellipsis}
 
 /* Cierre de mes mejorado */
+.cierre-iw{display:flex;align-items:center;gap:10px;padding:10px 12px;margin-top:10px;border:1px solid #dfe5df;border-radius:8px;background:#f7faf7;font-size:14px}.cierre-iw span{flex:1}.cierre-iw i{margin:0;font-size:18px;color:#0b6b2e}
 #modal-cierre .modal{max-width:600px}
 .cierre-resumen-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:12px 0}
 .cierre-kpi{background:#F7FAF7;border-radius:8px;padding:10px 12px;text-align:center;border:1px solid #DDE4DE}
@@ -2007,6 +2008,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
         <i class="ti ti-calendar-check" style="font-size:14px"></i> <span class="btn-label-text">Cierres ▾</span></button>
       <div class="tab-dropdown" id="dd-cierres">
         <button class="dd-item" onclick="openCierreMes();ddHide('dd-cierres')"><i class="ti ti-calendar-month"></i>Cierre de mes</button>
+        <button class="dd-item" onclick="iwAbrir();ddHide('dd-cierres')"><i class="ti ti-arrows-diff"></i>Comparar aranceles con InstiWeb</button>
         <button class="dd-item" onclick="openCierreAnio();ddHide('dd-cierres')"><i class="ti ti-school"></i>Cierre de año</button>
       </div>
     </div>
@@ -2147,6 +2149,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
           <div class="dd-sec">Importar</div>
           <button class="dd-item" onclick="abrirRestaurarDeudas();ddHide('dd-impexp')" title="Restaurar deudas desde el Excel exportado previamente"><i class="ti ti-refresh"></i>Restaurar deudas</button>
           <button class="dd-item" onclick="rdAbrir();ddHide('dd-impexp')" title="Marcar las cuotas que se cobraron por débito automático"><i class="ti ti-credit-card"></i>Pagos por débito</button>
+          <button class="dd-item" onclick="pwAbrir();ddHide('dd-impexp')" title="Comparar los pagos de InstiWeb con los de la app"><i class="ti ti-list-check"></i>Controlar pagos con InstiWeb</button>
           <button class="dd-item" onclick="abrirImportarCaja();ddHide('dd-impexp')" title="Marcar cuotas como pagadas desde el Reporte de Caja"><i class="ti ti-file-import"></i>Caja</button>
           <button class="dd-item" onclick="abrirImportCBUs();ddHide('dd-impexp')" title="Asignar CBUs masivamente desde una lista de alumnos"><i class="ti ti-building-bank"></i>CBUs</button>
           <button class="dd-item" onclick="dniAbrir();ddHide('dd-impexp')" title="Cargar DNI desde una lista para vincular los débitos del banco"><i class="ti ti-id"></i>DNI</button>
@@ -4570,6 +4573,30 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
   <div id="rd-res"></div>
   <div class="modal-actions"><button class="btn" onclick="closeModal('modal-rd')">Cancelar</button><button class="btn" id="rd-otro" style="display:none" onclick="rdReset()">Elegir otro archivo</button><button class="btn primary" id="rd-ok" style="display:none" onclick="rdRegistrar()">Registrar</button></div>
 </div></div>
+<!-- CONTROLAR PAGOS CON INSTIWEB -->
+<div class="overlay" id="modal-pw"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="pw-titulo" style="max-width:720px">
+  <h2 id="pw-titulo"><i class="ti ti-list-check"></i> Controlar pagos con InstiWeb</h2>
+  <div id="pw-elegir">
+    <div class="info-box">En InstiWeb abrí la lista de <strong>pagos</strong> (fecha, DNI, monto y detalle), apretá Ctrl+P y guardala como PDF. Te muestro solo las diferencias y no se guarda nada hasta que confirmes.</div>
+    <div class="rd-soltar" role="button" tabindex="0" onclick="document.getElementById('pw-file').click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" ondragover="event.preventDefault();this.classList.add('sobre')" ondragleave="this.classList.remove('sobre')" ondrop="event.preventDefault();this.classList.remove('sobre');pwLeer(event.dataTransfer.files[0])"><i class="ti ti-file-upload"></i><strong>Elegir PDF</strong><small>o arrastralo acá</small></div>
+    <input type="file" id="pw-file" accept=".pdf" style="display:none" onchange="pwLeer(this.files[0])">
+  </div>
+  <div id="pw-error" class="rd-error" role="alert" style="display:none"></div>
+  <div id="pw-res"></div>
+  <div class="modal-actions"><button class="btn" onclick="closeModal('modal-pw')">Cerrar</button><button class="btn" id="pw-otro" style="display:none" onclick="pwReset()">Elegir otro archivo</button><button class="btn primary" id="pw-ok" style="display:none" onclick="pwRegistrar()">Registrar</button></div>
+</div></div>
+<!-- COMPARAR ARANCELES CON INSTIWEB -->
+<div class="overlay" id="modal-iw"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="iw-titulo" style="max-width:720px">
+  <h2 id="iw-titulo"><i class="ti ti-arrows-diff"></i> Comparar aranceles con InstiWeb</h2>
+  <div id="iw-elegir">
+    <div class="info-box">En InstiWeb abrí <strong>Generación de facturas</strong>, apretá Ctrl+P y guardala como PDF. Podés elegir los dos juntos: el general y el de Ed. Física 1° a 3°. No se cambia nada hasta que confirmes.</div>
+    <div class="rd-soltar" role="button" tabindex="0" onclick="document.getElementById('iw-file').click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" ondragover="event.preventDefault();this.classList.add('sobre')" ondragleave="this.classList.remove('sobre')" ondrop="event.preventDefault();this.classList.remove('sobre');iwLeer(event.dataTransfer.files)"><i class="ti ti-file-upload"></i><strong>Elegir PDF</strong><small>o arrastralos acá</small></div>
+    <input type="file" id="iw-file" accept=".pdf" multiple style="display:none" onchange="iwLeer(this.files)">
+  </div>
+  <div id="iw-error" class="rd-error" role="alert" style="display:none"></div>
+  <div id="iw-res"></div>
+  <div class="modal-actions"><button class="btn" onclick="closeModal('modal-iw')">Cancelar</button><button class="btn" id="iw-otro" style="display:none" onclick="iwReset()">Elegir otro archivo</button><button class="btn primary" id="iw-ok" style="display:none" onclick="iwAplicar()">Usar en el cierre</button></div>
+</div></div>
 <!-- MODAL IMPORTAR CBUs -->
 <div class="overlay" id="modal-import-cbus">
   <div class="modal" style="max-width:700px">
@@ -4752,6 +4779,7 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
       Al cerrar el mes, a todos los alumnos <strong>Al día</strong> y <strong>Con deuda</strong> se les agregará automáticamente una cuota del nuevo mes. Los alumnos en <strong>Baja</strong>, <strong>Vacante</strong> o <strong>Matrícula</strong> no se modifican.
     </div>
     <div class="field"><label>Nombre del nuevo mes</label><input id="cierre-mes" placeholder="Ej: Junio"></div>
+    <div id="cierre-iw" class="cierre-iw"></div>
     <div style="font-size:14px;color:#4A564E;margin-top:8px" id="cierre-preview"></div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal('modal-cierre')">Cancelar</button>
@@ -5408,7 +5436,7 @@ function conceptoQuitarPago(c, monto){
     c.pagos = c.pagos.filter((_,k)=>k!==i); c.monto = _r2(total-conceptoPagado(c));
     if(!c.pagos.length) delete c.pagos;
   }
-  c.pagado = false; delete c.pagosOk; delete c.debito; delete c.debitoFecha;
+  c.pagado = false; delete c.pagosOk; delete c.debito; delete c.debitoFecha; delete c.iwMedio; delete c.iwFecha;
 }
 // Reparte un cobro que no alcanza: primero la cuota más vieja
 function pagoRepartir(a, idxs, monto){
@@ -9561,6 +9589,7 @@ function openCierreMes(){
       <div class="dash-alert info"><i class="ti ti-info-circle" style="margin:0 4px 0 0"></i>Al confirmar: <strong>${alDia.length}</strong> alumnos al día y <strong>${deben.length}</strong> con deuda recibirán 1 cuota del nuevo mes.</div>
     </div>
   `;
+  iwEnCierre();
   document.getElementById('modal-cierre').classList.add('open');
 }
 function ejecutarCierre(){
@@ -9571,7 +9600,12 @@ function ejecutarCierre(){
     alert('En enero y febrero no se cobra cuota, solo matrícula.\n\nEl cierre de mes no se ejecutó. Hacelo a fin de febrero, escribiendo Marzo.');
     return;
   }
-  if(!confirm('¿Confirmar cierre de mes? Esta acción no se puede deshacer.')) return;
+  const conLista = _iwUso;
+  if(conLista && !normalizar(nuevoMes).startsWith(normalizar(conLista.mes))){
+    alert(`La lista de InstiWeb que cargaste es de ${conLista.mes} y estás cerrando ${nuevoMes}.\n\nEl cierre no se ejecutó. Corregí el mes, o quitá la lista.`);
+    return;
+  }
+  if(!confirm('¿Confirmar cierre de mes? Esta acción no se puede deshacer.'+(conLista?`\n\n${conLista.deLista} alumnos van con el monto de InstiWeb.`:''))) return;
 
   // Si estamos cerrando Diciembre, ofrecer guardar el año antes
   const mesActualLower = (mes||'').toLowerCase();
@@ -9612,6 +9646,7 @@ function ejecutarCierre(){
       } else {
         nuevaCuota = arancelActual.total;
       }
+      if(conLista && conLista.montos.has(a.id)) nuevaCuota = conLista.montos.get(a.id);
       a.cuota = nuevaCuota;
       a.conceptos.push({tipo:'Cuota', mes:nuevoMes, monto:nuevaCuota, pagado:false});
       recalcDeuda(a);
@@ -9632,6 +9667,7 @@ function ejecutarCierre(){
   const nuevoYear = (nuevoEsEnero || (iActual>=0 && iNuevo>=0 && iNuevo<iActual)) ? (parseInt(year)+1).toString() : year;
   mes = nuevoMes + ' ' + nuevoYear;
   document.getElementById('mes-label').textContent='Período: '+mes;
+  _iwUso = null;
   renderStats();renderAlumnosActual();closeModal('modal-cierre');
   guardarAhora().then(ok=>{
     if(ok){
@@ -15616,10 +15652,271 @@ function debSincronizarFirebase(){
 // TXT (ancho fijo): 0-3 tipo (0370 cobrado, 0360 rechazado) · 4-25 DNI · 26-51 CBU · 52-66 referencia · 67-74 fecha · 75-88 importe
 let _rd = null;
 const RD_DESDE = '20261215'; // antes de esta fecha los débitos se marcaban a mano: una cuota ya paga no significa pago doble
+// ── Controlar pagos con InstiWeb (PDF de la lista de pagos) ──────────────────
+let _pw = null;
+const PW_MEDIOS = [[/^pronto\s*pago\s*qr/i,'Pronto Pago QR'],[/^pronto\s*pago\s*boca/i,'Pronto Pago (boca o link)'],[/^pronto\s*pago/i,'Pronto Pago'],[/^pago\s*mis\s*cuentas/i,'Pago Mis Cuentas'],[/^d[ée]bito/i,'débito automático'],[/^transferencia/i,'transferencia'],[/^caja/i,'caja'],[/^n\/c/i,'nota de crédito']];
+function pwReset(){ _pw = null; document.getElementById('pw-file').value = ''; document.getElementById('pw-res').innerHTML = ''; document.getElementById('pw-error').style.display = 'none'; document.getElementById('pw-elegir').style.display = ''; ['pw-ok','pw-otro'].forEach(i=>document.getElementById(i).style.display = 'none'); }
+function pwAbrir(){ pwReset(); document.getElementById('modal-pw').classList.add('open'); }
+function pwParsear(texto){
+  const t = texto.replace(/[\uE000-\uF8FF]/g,' ').replace(/Instalar InstiWeb ISCM|Acceso más rápido desde tu pantalla de inicio\.?|Instalar\s*×/g,' ').replace(/\s+/g,' ');
+  const F = []; let malas = 0;
+  t.split(/(?=\b\d\d\/\d\d\/20\d\d \d{7,8} )/).slice(1).forEach(b=>{
+    const m = b.trim().match(/^(\d\d)\/(\d\d)\/(20\d\d) (\d{7,8}) (.*?) (-?\d{1,3}(?:\.\d{3})*,\d\d)(?: (.*))?$/); if(!m){ malas++; return; }
+    const det = (m[7]||'').trim(), cu = det.match(/Cuota de ([a-záéíóú]+) (20\d\d)/i), nc = /^n\/c/i.test(det);
+    F.push({fecha:`${m[3]}-${m[2]}-${m[1]}`, dni:soloDni(m[4]), nombre:m[5], monto:iwNum(m[6]), det, medio:(PW_MEDIOS.find(x=>x[0].test(det))||[0,'otro medio'])[1],
+      que: nc?'nc':cu?'cuota':/reserva/i.test(det)?'reserva':/matr[ií]cula/i.test(det)?'matricula':'sin', mes:cu?IW_MESES.find(x=>normalizar(x)===normalizar(cu[1])):'', anio:cu?cu[2]:''});
+  });
+  if(!F.length) throw new Error('Este PDF no es la lista de pagos de InstiWeb. Tiene que tener las columnas Fecha, DNI, Apellido, Nombre, Monto y Detalle.');
+  return {F, malas};
+}
+function pwCruzar(R){
+  const F = R.F.map(x=>({...x})).sort((a,b)=>a.fecha.localeCompare(b.fecha)), porDni = new Map(), porNom = new Map(), activoPrimero = L=>L.sort((a,b)=>(a.estado==='Baja')-(b.estado==='Baja'))[0];
+  alumnos.forEach(a=>{ const d = soloDni(a.dni); if(d) porDni.set(d,[...(porDni.get(d)||[]),a]); });
+  const cache = new Map(), sinDni = alumnos.filter(a=>!soloDni(a.dni));
+  F.forEach(x=>{
+    if(!cache.has(x.dni)){ const d = porDni.get(x.dni); let a = d ? activoPrimero(d) : null, par = false;
+      if(!a){ const b = iwBuscar(x.nombre, new Set(), sinDni); if(b.a){ a = b.a; par = !!b.parecido; } }
+      cache.set(x.dni,{a,par}); }
+    const c = cache.get(x.dni); x.a = c.a; x.parecido = c.par;
+  });
+  const usados = new Set(), notas = F.filter(x=>x.que==='nc'), pagos = F.filter(x=>x.que!=='nc'), vistas = new Map();
+  const toma = (a, f)=>{ const i = (a.conceptos||[]).findIndex((c,i)=>!usados.has(a.id+'|'+i)&&f(c)); if(i>=0) usados.add(a.id+'|'+i); return i; };
+  const igual = (m,x)=>Math.abs(m-x)<0.015, pago1 = c=>c.pagos&&c.pagos.length ? c.pagos.map(p=>p.monto) : c.pagado ? [c.monto] : [];
+  pagos.filter(x=>x.que!=='sin').forEach(x=>{
+    if(!x.a){ x.t = 'noesta'; return; }
+    if(x.que==='cuota'){ // dos pagos de la misma cuota completa
+      const k = [x.dni,x.mes,x.anio].join('|'), ant = vistas.get(k);
+      if(ant && igual(ant.monto,x.monto)){ x.t = 'doble'; x.otro = ant; x.nc = notas.find(n=>!n.usada&&n.dni===x.dni&&igual(n.monto,x.monto)&&n.fecha>=ant.fecha); if(x.nc) x.nc.usada = true; return; }
+      if(!ant) vistas.set(k,x);
+    }
+    const es = x.que==='cuota' ? c=>c.tipo==='Cuota'&&c.mes===x.mes : x.que==='reserva' ? c=>c.tipo==='Reserva de vacante' : c=>c.tipo==='Matrícula'||c.tipo==='Diferencia';
+    let i = toma(x.a, c=>es(c)&&pago1(c).some(m=>igual(m,x.monto))); if(i>=0){ x.t = 'bien'; return; }
+    i = toma(x.a, c=>es(c)&&!c.pagado&&igual(c.monto,x.monto)); if(i>=0){ Object.assign(x,{t:'falta',idx:i,si:true}); return; }
+    i = toma(x.a, c=>es(c)&&!c.pagado); if(i>=0){ Object.assign(x,{t:'falta',idx:i,distinto:true,si:false}); return; }
+    i = toma(x.a, c=>es(c)&&c.pagado); if(i>=0){ Object.assign(x,{t:'monto',idx:i}); return; }
+    x.t = 'sincuota';
+  });
+  // caja y transferencia no dicen qué cuota es: solo importan si hay algo pendiente de ese mismo monto
+  pagos.filter(x=>x.que==='sin').forEach(x=>{
+    if(!x.a){ x.t = 'noesta'; return; }
+    const i = toma(x.a, c=>!c.pagado&&igual(c.monto,x.monto)), ya = (x.a.conceptos||[]).some(c=>pago1(c).some(m=>igual(m,x.monto)));
+    if(i>=0) Object.assign(x,{t:'falta',idx:i,duda:true,si:!ya}); else x.t = 'suelto';
+  });
+  // cuotas del mes que en la app figuran pagas y en la lista no tienen ningún pago
+  const desde = F[0].fecha, hasta = F[F.length-1].fecha, meses = IW_MESES.filter((m,i)=>{ const ym = hasta.slice(0,4)+'-'+String(i+1).padStart(2,'0'); return desde<=ym+'-01' && hasta>=ym+'-05'; });
+  const conPago = new Set(pagos.filter(x=>x.a&&(x.que==='sin'||meses.includes(x.mes))).map(x=>x.a.id)), solo = [];
+  alumnos.forEach(a=>{ if(!conPago.has(a.id)) (a.conceptos||[]).forEach(c=>{ if(c.tipo==='Cuota'&&c.pagado&&meses.includes(c.mes)&&!c.descripcion&&c.monto>1) solo.push({a,c}); }); });
+  _pw = {F, malas:R.malas, solo, notas:notas.filter(n=>!n.usada), desde, hasta, meses, R};
+}
+async function pwLeer(file){
+  if(!file) return; pwReset(); const err = document.getElementById('pw-error'), res = document.getElementById('pw-res'); res.innerHTML = '<p class="rd-cab">Leyendo…</p>';
+  try{ const pdf = await iwPdf(file); let t = ''; for(let p=1;p<=pdf.numPages;p++) t += (await (await pdf.getPage(p)).getTextContent()).items.map(i=>i.str+(i.hasEOL?' ':'')).join(' ')+' '; pwCruzar(pwParsear(limpiarTexto(t))); }
+  catch(e){ _pw = null; res.innerHTML = ''; err.textContent = e.message; err.style.display = ''; return; }
+  document.getElementById('pw-elegir').style.display = 'none'; document.getElementById('pw-otro').style.display = ''; pwPintar();
+}
+const pwVan = ()=>_pw.F.filter(x=>x.t==='falta'&&x.si);
+function pwCambia(k, v){ _pw.F[k].si = v; pwBoton(); }
+function pwBoton(){ const b = document.getElementById('pw-ok'), V = pwVan(); b.style.display = _pw.F.some(x=>x.t==='falta') ? '' : 'none'; b.disabled = !V.length; b.textContent = V.length ? `Registrar ${V.length} pago${V.length!==1?'s':''} · ${fmt(rdSuma(V))}` : 'Registrar'; }
+function pwPintar(){
+  const F = _pw.F.map((x,k)=>({...x,k})), de = t=>F.filter(x=>x.t===t), falta = de('falta'), dob = de('doble'), sinNc = dob.filter(x=>!x.nc);
+  const quien = x=>`<strong>${miniEsc(x.a?x.a.nombre:x.nombre)}</strong>`, det = x=>x.a ? miniEsc([x.a.carrera,x.a.anio,x.a.estado==='Baja'?'Inactivo':''].filter(Boolean).join(' · ')) : 'DNI '+miniEsc(x.dni);
+  const cuando = x=>`${miniEsc(x.medio)} el ${fmtFecha(x.fecha)}`, que = x=>x.que==='cuota'?'Cuota '+x.mes:x.que==='reserva'?'Reserva de vacante':x.que==='matricula'?'Matrícula':'';
+  const caja = (t,L,f,abierta,clase='')=>L.length?`<details class="rd-caja ${clase}" ${abierta?'open':''}><summary>${t} <b>${L.length}</b></summary><div>${L.map(f).join('')}</div></details>`:'';
+  const fila = (x,txt)=>`<div class="rd-fila"><span>${quien(x)}<small>${det(x)} · ${txt}</small></span><b>${fmt(x.monto)}</b></div>`;
+  const dif = falta.length+dob.length+_pw.solo.length+['monto','sincuota','noesta'].reduce((t,g)=>t+de(g).length,0), vistos = new Set(), parec = F.filter(x=>x.parecido&&!vistos.has(x.dni)&&vistos.add(x.dni));
+  document.getElementById('pw-res').innerHTML = `<p class="rd-cab"><strong>Pagos del ${fmtFecha(_pw.desde)} al ${fmtFecha(_pw.hasta)}</strong> · ${F.length} en la lista, ${de('bien').length} coinciden con la app</p>
+    ${_pw.malas?`<div class="rd-aviso">No pude leer ${_pw.malas} renglón${_pw.malas!==1?'es':''} del PDF.</div>`:''}
+    ${dif?'':'<p class="rd-cierra"><i class="ti ti-circle-check"></i> Todo coincide.</p>'}
+    ${caja('Pagaron y en la app todavía deben',falta,x=>{ const c = x.a.conceptos[x.idx]; return `<label class="rd-fila"><input type="checkbox" ${x.si?'checked':''} onchange="pwCambia(${x.k},this.checked)"><span>${quien(x)}<small>${det(x)} · ${miniEsc(conceptoNombre(c))} · ${cuando(x)}${x.distinto?` · en la app figura ${fmt(c.monto)}: si lo marcás, queda paga por ${fmt(x.monto)}`:''}${x.duda?' · la lista no dice qué cuota es, coincide el monto':''}</small></span><b>${fmt(x.monto)}</b></label>`; },true,'rd-ama')}
+    ${caja('Pagaron dos veces',dob,x=>fila(x,`${que(x)} · ${cuando(x.otro)} y ${cuando(x)} · ${x.nc?'ya tiene nota de crédito del '+fmtFecha(x.nc.fecha):'<strong>sin nota de crédito</strong>'}`),!!sinNc.length,sinNc.length?'rd-ama':'')}
+    ${caja('Pagas en la app y sin pago en la lista',_pw.solo,v=>`<div class="rd-fila"><span><strong>${miniEsc(v.a.nombre)}</strong><small>${miniEsc([v.a.carrera,v.a.anio].filter(Boolean).join(' · '))} · ${miniEsc(conceptoNombre(v.c))}</small></span><b>${fmt(v.c.monto)}</b></div>`,_pw.solo.length<16)}
+    ${caja('Pagas en los dos, con distinto monto',de('monto'),x=>fila(x,`${que(x)} · en la app ${fmt(x.a.conceptos[x.idx].monto)}`),true)}
+    ${caja('En la app no tienen cargado eso',de('sincuota'),x=>fila(x,`${que(x)} · ${cuando(x)}`),de('sincuota').length<16)}
+    ${caja('No están en la app',de('noesta'),x=>fila(x,`${que(x)||'Pago'} · ${cuando(x)}`),de('noesta').length<16)}
+    ${caja('El nombre no es idéntico: fijate que sean la misma persona',parec,x=>fila(x,`en InstiWeb: ${miniEsc(x.nombre)}`),false)}
+    ${caja('Caja y transferencia: la lista no dice qué se pagó',de('suelto'),x=>fila(x,cuando(x)),false)}
+    ${caja('Otras notas de crédito',_pw.notas,x=>fila(x,miniEsc(x.det.replace(/^n\/c\s*/i,''))),false)}`;
+  pwBoton();
+}
+function pwRegistrar(){
+  if(!_pw || guardadoBloqueado()) return; const V = pwVan(); if(!V.length) return;
+  if(V.some(x=>alumnos.find(a=>a.id===x.a.id)!==x.a)){ pwCruzar(_pw.R); pwPintar(); showToast('Los datos cambiaron mientras revisabas. Miralo de nuevo antes de registrar.','warn',7000); return; }
+  const ids = [...new Set(V.map(x=>x.a.id))], foto = ()=>new Map(ids.map(id=>[id, JSON.stringify(alumnos.find(a=>a.id===id))])), antes = foto(), n = V.length, total = fmt(rdSuma(V));
+  V.forEach(x=>{ const c = x.a.conceptos[x.idx]; if(x.distinto) c.monto = x.monto; conceptoPagar(c, x.monto); c.iwMedio = x.medio; c.iwFecha = x.fecha; });
+  ids.forEach(id=>{ const a = alumnos.find(z=>z.id===id), est = a.estado; recalcDeuda(a); if(est==='Baja') a.estado = est; });
+  const despues = foto(), refrescar = ()=>{ save(); renderStats(); renderAlumnosActual(); if(tabActual==='acuerdos') renderAcuerdos(); dashRefrescarSiVisible(); };
+  refrescar(); closeModal('modal-pw'); _pw = null;
+  mostrarDeshacer(`${n} pago${n!==1?'s':''} registrado${n!==1?'s':''}: ${total}`, ()=>{
+    if(guardadoBloqueado()) return; let no = 0;
+    alumnos = alumnos.map(a=>{ if(!antes.has(a.id)) return a; if(JSON.stringify(a)!==despues.get(a.id)){ no++; return a; } return JSON.parse(antes.get(a.id)); });
+    refrescar(); showToast(no?`Se deshizo, salvo en ${no} que tuvo otros cambios después`:'Listo, quedó como estaba', no?'warn':'success');
+  }, 60000);
+}
+// ── Comparar aranceles con InstiWeb (PDF de "Generación de facturas") ─────────
+let _iw = null, _iwUso = null; // _iwUso: montos listos para el próximo cierre de mes
+const IW_MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+const IW_TIPO = {general:'Carreras generales', ef123:'Ed. Física 1° a 3°'};
+const iwNum = t=>parseFloat(t.replace(/\./g,'').replace(',','.'));
+const iwClave = n=>normalizar(n).replace(/[^a-z0-9ñ ]/gi,' ').replace(/\s+/g,' ').trim();
+function iwReset(){ _iw = null; document.getElementById('iw-file').value = ''; document.getElementById('iw-res').innerHTML = ''; document.getElementById('iw-error').style.display = 'none'; document.getElementById('iw-elegir').style.display = ''; ['iw-ok','iw-otro'].forEach(i=>document.getElementById(i).style.display = 'none'); }
+function iwAbrir(){ iwReset(); closeModal('modal-cierre'); document.getElementById('modal-iw').classList.add('open'); }
+function iwParsear(lineas){
+  const todo = lineas.join('\n'), per = todo.match(/\b(20\d\d)(0[1-9]|1[0-2])\b/), det = todo.match(/Cuota\s+de\s+([a-záéíóú]+)\s+(20\d\d)/i);
+  if(!/Generaci[oó]n\s+de\s+facturas/i.test(todo)) throw new Error('Este PDF no es la pantalla "Generación de facturas" de InstiWeb.');
+  const i = det ? IW_MESES.findIndex(m=>normalizar(m)===normalizar(det[1])) : per ? Number(per[2])-1 : -1;
+  if(i<0) throw new Error('No encuentro de qué mes es la lista. Tiene que decir, por ejemplo, "Cuota de Marzo 2027".');
+  const gen = todo.match(/Total\s+a\s+generar\s*\$?\s*([\d.]+,\d\d)/i), filas = []; let sueltas = 0;
+  lineas.forEach(l=>{
+    if(/Total\s+a\s+generar/i.test(l)) return;
+    const m = l.replace(/[\uE000-\uF8FF]/g,' ').replace(/\s+/g,' ').trim().match(/^(.*?)\s*(\d{1,3}(?:\.\d{3})*,\d\d)$/); if(!m) return;
+    if(/[a-záéíóúñ]{2}/i.test(m[1])) filas.push({nombre:m[1].trim(), monto:iwNum(m[2])}); else sueltas++;
+  });
+  if(!filas.length) throw new Error('No pude leer ningún alumno en el PDF.');
+  return {mes:IW_MESES[i], anio:det?det[2]:per[1], total:gen?iwNum(gen[1]):0, filas, sueltas};
+}
+// Lee los renglones de un PDF: junta los textos que están a la misma altura
+async function iwPdf(file){
+  await new Promise((ok,no)=>{ const t = setTimeout(()=>no(new Error('No se pudo cargar el lector de PDF. Fijate si tenés internet.')),20000); ppCargarPdfJs(()=>{ clearTimeout(t); ok(); }); });
+  return pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+}
+async function iwRenglones(file){
+  const pdf = await iwPdf(file), L = [];
+  for(let p=1;p<=pdf.numPages;p++){
+    const items = (await (await pdf.getPage(p)).getTextContent()).items.filter(i=>i.str.trim()).map(i=>({t:i.str,x:i.transform[4],y:i.transform[5]})).sort((a,b)=>b.y-a.y);
+    let fila = [], y = null; const cerrar = ()=>{ if(fila.length) L.push(fila.sort((a,b)=>a.x-b.x).map(i=>i.t).join(' ')); fila = []; };
+    items.forEach(i=>{ if(y===null || Math.abs(y-i.y)>3){ cerrar(); y = i.y; } fila.push(i); }); cerrar();
+  }
+  return L;
+}
+// % de descuento sobre la parte becable, sabiendo el monto y el arancel completo de ese mes
+function iwPct(monto, lleno, tipo){
+  const ar = getCurrentArancel(tipo); if(!lleno || !ar.total) return null;
+  const p = (1-monto/lleno)/(ar.baseBecable/ar.total), v = Math.round(p*20)/20;
+  return v>=0 && v<=1 && Math.abs(p-v)<0.013 ? v : null;
+}
+// Arancel completo que regía en un mes: el total del historial de aranceles que más se repite en esas cuotas
+function iwLlenos(mesN){
+  const n = {}; alumnos.forEach(a=>(a.conceptos||[]).forEach(c=>{ if(c.tipo==='Cuota'&&c.mes===mesN){ const k = c.monto.toFixed(2); n[k] = (n[k]||0)+1; } }));
+  const R = {}, H = getArancelHistorial();
+  ['general','ef123'].forEach(t=>{
+    const c = [...new Set([getCurrentArancel(t).total, ...H.filter(h=>/f[ií]sica/i.test(h.tipo)===(t==='ef123')).flatMap(h=>[h.totalAnterior,h.totalNuevo])].filter(Boolean).map(x=>Number(x).toFixed(2)))];
+    R[t] = Number(c.sort((a,b)=>(n[b]||0)-(n[a]||0))[0]);
+  });
+  return R;
+}
+function iwBuscar(nombre, usados, lista){
+  const k = iwClave(nombre), libres = (lista||_iw.activos).filter(a=>!usados.has(a.id)), T = k.split(' ');
+  let L = libres.filter(a=>iwClave(a.nombre)===k); if(L.length) return {a:L[0]};
+  const dist = (a,b)=>{ let p = [...Array(b.length+1).keys()]; for(let i=1;i<=a.length;i++){ const q = [i]; for(let j=1;j<=b.length;j++) q[j] = Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1)); p = q; } return p[b.length]; };
+  L = libres.filter(a=>{ const c = iwClave(a.nombre), U = c.split(' '); if(U[0]!==T[0]) return false; const [x,y] = U.length<T.length?[U,T]:[T,U]; return (x.length>1 && x.every(w=>y.includes(w))) || dist(c,k)<=2; });
+  return L.length===1 ? {a:L[0], parecido:true} : {};
+}
+function iwComparar(P){
+  const mesN = P[0].mes; if(P.some(p=>p.mes!==mesN||p.anio!==P[0].anio)) throw new Error('Los PDF son de meses distintos. Elegí los dos del mismo mes.');
+  _iw = {mes:mesN, anio:P[0].anio, activos:alumnos.filter(a=>['Al día','Debe','Acuerdo'].includes(a.estado)), F:[], avisos:[], traba:'', tipos:[]};
+  const cuotaDe = (a,m)=>(a.conceptos||[]).filter(c=>c.tipo==='Cuota'&&c.mes===m).pop();
+  const con = _iw.activos.filter(a=>cuotaDe(a,mesN)).length;
+  _iw.hecho = (mes||'')===`${mesN} ${P[0].anio}` || (con>_iw.activos.length/2 && String(mes||'').endsWith(P[0].anio));
+  const cursan = _iw.activos; if(!_iw.hecho) _iw.activos = alumnos.filter(a=>a.estado!=='Baja'); // los ingresantes empiezan a cursar con ese cierre
+  const usados = new Set(), previos = {}, orden = IW_MESES.indexOf(mesN);
+  const venia = a=>{ // última cuota y con qué descuento
+    const c = (a.conceptos||[]).filter(c=>c.tipo==='Cuota'&&IW_MESES.includes(c.mes)&&!c.descripcion&&(!_iw.hecho||IW_MESES.indexOf(c.mes)<orden)).pop(); if(!c) return null;
+    const ll = previos[c.mes] = previos[c.mes]||iwLlenos(c.mes), t = arancelTipoAlumno(a), o = t==='general'?'ef123':'general'; // pudo pasar de 3° a 4°: cambia de arancel
+    let p = iwPct(c.monto, ll[t], t); if(p===null) p = iwPct(c.monto, ll[o], o); return {c, p};
+  };
+  const filas = P.flatMap((p,n)=>p.filas.map(x=>({...x,n})));
+  // primero los que coinciden justo, para que un parecido no le saque el lugar a nadie
+  filas.forEach(x=>{ const a = _iw.activos.find(a=>!usados.has(a.id)&&iwClave(a.nombre)===iwClave(x.nombre)); if(a){ x.a = a; usados.add(a.id); } });
+  filas.filter(x=>!x.a).forEach(x=>{ const b = iwBuscar(x.nombre, usados); if(b.a){ x.a = b.a; x.parecido = b.parecido; usados.add(b.a.id); } });
+  P.forEach((p,n)=>{
+    const deEsta = filas.filter(x=>x.n===n), ar = {general:getCurrentArancel('general').total, ef123:getCurrentArancel('ef123').total};
+    p.tipo = ['general','ef123'].find(t=>Math.abs(ar[t]-p.total)<1) || (deEsta.filter(x=>x.a&&isEF123(x.a)).length>deEsta.length/2?'ef123':'general');
+    if(_iw.tipos.includes(p.tipo)) throw new Error(`Los dos PDF parecen ser de ${IW_TIPO[p.tipo]}. Elegí uno de cada uno.`);
+    _iw.tipos.push(p.tipo);
+    const cu = {}; deEsta.forEach(x=>{ const k = x.monto.toFixed(2); cu[k] = (cu[k]||0)+1; });
+    const comunes = Object.keys(cu).filter(k=>cu[k]>=Math.max(1,deEsta.length*0.1)).map(Number);
+    p.lleno = cu[ar[p.tipo].toFixed(2)]>=deEsta.length*0.1 ? ar[p.tipo] : Math.max(...comunes);
+    if(!_iw.hecho && Math.abs(p.lleno-ar[p.tipo])>1) _iw.traba = `En InstiWeb el arancel de ${IW_TIPO[p.tipo]} es ${fmt(p.lleno)} y en la app es ${fmt(ar[p.tipo])}. Cargá primero el arancel nuevo en Aranceles y volvé a comparar.`;
+    if(p.sueltas) _iw.avisos.push(`Hay ${p.sueltas} montos del PDF a los que no les pude leer el nombre.`);
+  });
+  filas.forEach(x=>{
+    x.p1 = iwPct(x.monto, P[x.n].lleno, P[x.n].tipo); if(!x.a) return;
+    x.actual = _iw.hecho ? cuotaDe(x.a,mesN) : null;
+    const v = venia(x.a); if(v){ x.antes = v.c; x.p0 = v.p; }
+    x.beca = getBecaPctAlumno(x.a);
+    x.g = x.p1===null ? 'raro' : !x.antes ? (x.p1===0?'igual':'nuevo') : x.p0===null ? 'raro' : Math.abs(x.p1-x.p0)<0.02 ? 'igual' : x.p1<x.p0 ? 'sube' : (x.p1===0.5&&x.p0===0&&!(x.beca>0)) ? 'mitad' : 'baja';
+    x.si = true;
+    if(x.actual && Math.abs(x.actual.monto-x.monto)>0.015) x.otro = x.actual.pagado ? 'pago' : 'debe';
+    if(x.otro==='debe' && ((x.actual.pagos||[]).length || x.a.acuerdo)) x.si = false;
+  });
+  // los que no vienen en la lista (InstiWeb no les genera a los que deben) conservan el descuento que tenían
+  _iw.siguen = _iw.hecho ? [] : cursan.filter(a=>!usados.has(a.id)&&!(getBecaPctAlumno(a)>0)).map(a=>({a, ...venia(a)})).filter(v=>v.p>0);
+  _iw.F = filas; _iw.faltan = cursan.filter(a=>!usados.has(a.id) && _iw.tipos.includes(arancelTipoAlumno(a)));
+}
+async function iwLeer(files){
+  files = [...(files||[])]; if(!files.length) return; iwReset(); const err = document.getElementById('iw-error'), res = document.getElementById('iw-res');
+  res.innerHTML = '<p class="rd-cab">Leyendo…</p>';
+  try{ const P = []; for(const f of files) P.push(iwParsear((await iwRenglones(f)).map(limpiarTexto))); iwComparar(P); }
+  catch(e){ _iw = null; res.innerHTML = ''; err.textContent = e.message; err.style.display = ''; return; }
+  document.getElementById('iw-elegir').style.display = 'none'; document.getElementById('iw-otro').style.display = ''; iwPintar();
+}
+const iwTxt = p=>p===null||p===undefined ? 'otro monto' : p===0 ? 'completo' : Math.round(p*100)+'% menos';
+function iwVan(){ return _iw.F.filter(x=>x.a && (_iw.hecho ? x.otro==='debe'&&x.si : true)); }
+function iwCambia(k, v){ _iw.F[k].si = v; iwPintar(true); }
+function iwPintar(soloBoton){
+  const b = document.getElementById('iw-ok'), n = iwVan().length; b.style.display = _iw.hecho && !_iw.F.some(x=>x.otro==='debe') ? 'none' : '';
+  b.disabled = !!_iw.traba || !n; b.textContent = _iw.hecho ? `Corregir ${n} cuota${n!==1?'s':''}` : `Usar en el cierre de ${_iw.mes}`;
+  if(soloBoton) return;
+  const F = _iw.F.map((x,k)=>({...x,k})), de = g=>F.filter(x=>x.a&&x.g===g), tilde = !_iw.hecho;
+  const det = x=>miniEsc([x.a.carrera,x.a.anio].filter(Boolean).join(' · ')), quien = x=>`<strong>${miniEsc(x.a.nombre)}</strong>`;
+  const fila = x=>{ const d = `${tilde?`<input type="checkbox" ${x.si?'checked':''} onchange="iwCambia(${x.k},this.checked)">`:''}<span>${quien(x)}<small>${det(x)} · ${x.antes?`${miniEsc(x.antes.mes)}: ${iwTxt(x.p0)} (${fmt(x.antes.monto)}) → ahora ${iwTxt(x.p1)}`:`sin cuota anterior → ${iwTxt(x.p1)}`}${x.beca>0?` · en Becas tiene ${Math.round(x.beca*100)}%`:''}</small></span><b>${fmt(x.monto)}</b>`; return tilde?`<label class="rd-fila">${d}</label>`:`<div class="rd-fila">${d}</div>`; };
+  const caja = (t,L,f,abierta,clase='')=>L.length?`<details class="rd-caja ${clase}" ${abierta?'open':''}><summary>${t} <b>${L.length}</b></summary><div>${L.map(f).join('')}</div></details>`:'';
+  const parec = F.filter(x=>x.parecido), noestan = F.filter(x=>!x.a), hay = ['mitad','baja','sube','nuevo','raro'].some(g=>de(g).length);
+  document.getElementById('iw-res').innerHTML = `<p class="rd-cab"><strong>${_iw.mes} ${_iw.anio}</strong> · ${_iw.tipos.map(t=>IW_TIPO[t]).join(' y ')} · ${F.length} alumnos en la lista, ${de('igual').length} sin cambios</p>
+    ${_iw.traba?`<div class="rd-aviso">${_iw.traba}</div>`:''}${_iw.avisos.map(t=>`<div class="rd-aviso">${t}</div>`).join('')}
+    ${!_iw.hecho&&_iw.tipos.length<2?`<div class="rd-aviso">Falta la lista de ${IW_TIPO[_iw.tipos[0]==='general'?'ef123':'general']}. Si seguís sin ella, esos alumnos salen con el mismo descuento que venían teniendo.</div>`:''}
+    ${hay?'':'<p class="rd-cierra"><i class="ti ti-circle-check"></i> Nadie cambió de descuento respecto del mes anterior.</p>'}
+    ${caja('Pagaban completo y ahora pagan el 50% menos',de('mitad'),fila,true,'rd-ama')}
+    ${caja('Tienen más descuento que antes',de('baja'),fila,true)}
+    ${caja('Tienen menos descuento que antes',de('sube'),fila,true)}
+    ${caja('Nuevos con descuento',de('nuevo'),fila,true)}
+    ${caja('Monto que no reconozco',de('raro'),fila,true)}
+    ${caja('La app tiene otro monto y todavía deben',F.filter(x=>x.otro==='debe'),x=>`<label class="rd-fila"><input type="checkbox" ${x.si?'checked':''} onchange="iwCambia(${x.k},this.checked)"><span>${quien(x)}<small>${det(x)} · en la app ${fmt(x.actual.monto)}</small></span><b>${fmt(x.monto)}</b></label>`,true,'rd-ama')}
+    ${caja('La app tiene otro monto, pero ya está paga (no se toca)',F.filter(x=>x.otro==='pago'),x=>`<div class="rd-fila"><span>${quien(x)}<small>${det(x)} · en la app ${fmt(x.actual.monto)}</small></span><b>${fmt(x.monto)}</b></div>`,true)}
+    ${caja('El nombre no es idéntico: fijate que sean la misma persona',parec,x=>`<div class="rd-fila"><span>${quien(x)}<small>En InstiWeb: ${miniEsc(x.nombre)}</small></span><b>${fmt(x.monto)}</b></div>`,true)}
+    ${caja('Están en InstiWeb y no en la app',noestan,x=>`<div class="rd-fila"><span><strong>${miniEsc(x.nombre)}</strong></span><b>${fmt(x.monto)}</b></div>`,true)}
+    ${caja(_iw.hecho?'Están en la app y no en la lista':'No están en la lista: siguen con el descuento que tenían',_iw.faltan,a=>`<div class="rd-fila"><span><strong>${miniEsc(a.nombre)}</strong><small>${miniEsc([a.carrera,a.anio].filter(Boolean).join(' · '))}</small></span><b>${miniEsc(a.estado)}</b></div>`,_iw.faltan.length<16)}
+    ${tilde&&hay?'<p class="plan-nota">Si destildás a alguien, su cuota sale con el mismo descuento que tenía el mes anterior.</p>':''}`;
+}
+async function iwAplicar(){
+  if(!_iw || _iw.traba) return;
+  if(!_iw.hecho){
+    const M = new Map(); _iw.F.filter(x=>x.a).forEach(x=>{ if(x.si) M.set(x.a.id, x.monto); else { const ar = getCurrentArancel(arancelTipoAlumno(x.a)); M.set(x.a.id, x.p0>0 ? cuotaConBeca(x.p0,ar) : ar.total); } });
+    _iw.siguen.forEach(v=>M.set(v.a.id, cuotaConBeca(v.p, getCurrentArancel(arancelTipoAlumno(v.a)))));
+    _iwUso = {mes:_iw.mes, montos:M, deLista:_iw.F.filter(x=>x.a).length, tipos:_iw.tipos}; closeModal('modal-iw'); openCierreMes(); document.getElementById('cierre-mes').value = _iw.mes; return;
+  }
+  if(guardadoBloqueado()) return; const van = iwVan(); if(!van.length) return;
+  if(van.some(x=>alumnos.find(a=>a.id===x.a.id)!==x.a)){ showToast('Los datos cambiaron mientras revisabas. Volvé a elegir el PDF.','warn',7000); iwReset(); return; }
+  const antes = new Map(van.map(x=>[x.a.id, JSON.stringify(x.a)])), n = van.length;
+  van.forEach(x=>{ x.actual.monto = x.monto; recalcDeuda(x.a); });
+  const despues = new Map(van.map(x=>[x.a.id, JSON.stringify(x.a)]));
+  const refrescar = ()=>{ save(); renderStats(); renderAlumnosActual(); if(tabActual==='acuerdos') renderAcuerdos(); dashRefrescarSiVisible(); };
+  refrescar(); closeModal('modal-iw'); _iw = null;
+  mostrarDeshacer(`${n} cuota${n!==1?'s':''} corregida${n!==1?'s':''}`, ()=>{
+    if(guardadoBloqueado()) return; let no = 0;
+    alumnos = alumnos.map(a=>{ if(!antes.has(a.id)) return a; if(JSON.stringify(a)!==despues.get(a.id)){ no++; return a; } return JSON.parse(antes.get(a.id)); });
+    refrescar(); showToast(no?`Se deshizo, salvo en ${no} que tuvo otros cambios después`:'Listo, quedó como estaba', no?'warn':'success');
+  }, 60000);
+}
+function iwEnCierre(){
+  const d = document.getElementById('cierre-iw');
+  d.innerHTML = _iwUso ? `<i class="ti ti-circle-check"></i><span><strong>Lista de InstiWeb de ${_iwUso.mes} cargada.</strong> ${_iwUso.deLista} alumnos salen con ese monto${_iwUso.tipos.length<2?`. Falta ${IW_TIPO[_iwUso.tipos[0]==='general'?'ef123':'general']}`:''}.</span><button type="button" class="btn" onclick="_iwUso=null;iwEnCierre()">Quitar</button>`
+    : `<i class="ti ti-arrows-diff"></i><span><strong>¿Alguien bajó de materias?</strong> Compará con la lista de InstiWeb y la cuota sale con el monto justo.</span><button type="button" class="btn" onclick="iwAbrir()">Comparar</button>`;
+}
 function rdPorDonde(a, c){ // si el otro pago pasó por Control Caja, dice cuándo
   const L = [...cajaMovimientos, ...((cajaHist&&cajaHist.meses)||[]).flatMap(m=>m.movimientos||[])];
   const m = L.filter(m=>m.alumnoId===a.id && (m.conceptosSaldadosRef||[]).some(x=>cajaRefMatch(c,x))).pop();
-  return m ? 'por Control Caja'+(m.fecha?' el '+fmtFecha(m.fecha):'') : c.debito ? 'con otro débito'+(c.debitoFecha?' del '+debFormatearFecha(c.debitoFecha):'') : 'por otro medio';
+  return c.iwMedio ? `por ${c.iwMedio}${c.iwFecha?' el '+fmtFecha(c.iwFecha):''}` : m ? 'por Control Caja'+(m.fecha?' el '+fmtFecha(m.fecha):'') : c.debito ? 'con otro débito'+(c.debitoFecha?' del '+debFormatearFecha(c.debitoFecha):'') : 'por otro medio';
 }
 function rdParsear(texto){
   const L = texto.split(/\r\n|\n|\r/).filter(l=>l.trim()), out = []; let pie = null;
