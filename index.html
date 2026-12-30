@@ -2148,6 +2148,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
           <button class="dd-item" onclick="abrirRestaurarDeudas();ddHide('dd-impexp')" title="Restaurar deudas desde el Excel exportado previamente"><i class="ti ti-refresh"></i>Restaurar deudas</button>
           <button class="dd-item" onclick="abrirImportarCaja();ddHide('dd-impexp')" title="Marcar cuotas como pagadas desde el Reporte de Caja"><i class="ti ti-file-import"></i>Caja</button>
           <button class="dd-item" onclick="abrirImportCBUs();ddHide('dd-impexp')" title="Asignar CBUs masivamente desde una lista de alumnos"><i class="ti ti-building-bank"></i>CBUs</button>
+          <button class="dd-item" onclick="dniAbrir();ddHide('dd-impexp')" title="Cargar DNI desde una lista para vincular los débitos del banco"><i class="ti ti-id"></i>DNI</button>
           <button class="dd-item" onclick="abrirImportPlanilla();ddHide('dd-impexp')" title="Cargar alumnos nuevos desde una planilla Excel o CSV"><i class="ti ti-table"></i>Planilla de alumnos</button>
           <div class="dd-sep"></div>
           <div class="dd-sec">Exportar</div>
@@ -4687,6 +4688,7 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
     <h2 id="modal-title">Editar alumno</h2>
     <div class="field"><label>Nombre completo</label><input id="ed-nombre"></div>
     <div class="field"><label for="ed-cbu" class="con-copiar"><span>CBU (para débito automático)</span><button type="button" onclick="copiarDato('ed-cbu','CBU')"><i class="ti ti-copy"></i>Copiar</button></label><input id="ed-cbu" placeholder="26 dígitos" maxlength="26" style="font-family:monospace;letter-spacing:.05em"></div>
+    <div class="field"><label for="ed-dni">DNI (opcional, para vincular los débitos del banco)</label><input id="ed-dni" inputmode="numeric" maxlength="13" placeholder="Sin puntos"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <div class="field"><label for="ed-tel" class="con-copiar"><span>Teléfono / WhatsApp</span><button type="button" onclick="copiarDato('ed-tel','teléfono')"><i class="ti ti-copy"></i>Copiar</button></label><input id="ed-tel" placeholder="Ej: 2324508618" type="tel"></div>
       <div class="field"><label for="ed-email" class="con-copiar"><span>Email</span><button type="button" onclick="copiarDato('ed-email','mail')"><i class="ti ti-copy"></i>Copiar</button></label><input id="ed-email" placeholder="nombre@gmail.com" type="email"></div>
@@ -7406,6 +7408,60 @@ function bulkEliminar(){
   alumnos = alumnos.filter(x=>!selected.has(x.id));
   selected.clear();save();buildCarreraFilter();renderStats();renderAlumnosActual();
 }
+// ── Cargar DNI desde una lista ─────────────────────────────────
+let _dniHall = [], _dniSin = [];
+function dniAbrir(){
+  document.getElementById('dni-texto').value = ''; document.getElementById('dni-file').value = ''; _dniHall = []; _dniSin = [];
+  document.getElementById('modal-dni').classList.add('open'); dniPintar();
+  fichaPrecarga().then(dniPintar).catch(()=>{});
+}
+function dniArchivo(inp){ if(inp.files[0]) impLeerArchivo(inp.files[0], filas=>dniFilas(filas.map(f=>(Array.isArray(f)?f:Object.values(f)).map(c=>String(c??'')))), m=>showToast(m,'error',6000)); }
+function dniLeer(t){ dniFilas(limpiarTexto(t).split(/\r?\n/).map(l=>l.split(/\t|;|\s{2,}|\|/))); }
+function dniFilas(filas){
+  const tok = n=>normalizar(n).replace(/[^a-zñ ]/g,' ').split(/\s+/).filter(Boolean), clave = n=>tok(n).sort().join(' ');
+  const porNombre = new Map(); alumnos.forEach(a=>{ const k = clave(a.nombre); if(k) (porNombre.get(k)||porNombre.set(k,[]).get(k)).push(a); });
+  const R = new Map(); _dniSin = [];
+  const reDni = /(?<![\d.])(?:\d{2}-?\d{8}-?\d|\d{1,2}\.\d{3}\.\d{3}|\d{7,8})(?![\d.])/;
+  filas.forEach(cel=>{
+    cel = cel.map(c=>c.trim()).filter(Boolean); const cd = cel.find(c=>reDni.test(c)); if(!cd) return;
+    const dni = soloDni(cd.match(reDni)[0]); if(!/^\d{7,8}$/.test(dni)) return;
+    // el nombre puede estar en una celda, en dos (apellido y nombre) o pegado al DNI
+    const txt = cel.map(c=>c.replace(reDni,' ')), pruebas = [...txt, ...txt.slice(0,-1).map((c,i)=>c+' '+txt[i+1]), txt.join(' ')];
+    let hit = null; for(const p of pruebas){ const k = clave(p); if(k.includes(' ') && porNombre.has(k)){ hit = porNombre.get(k); break; } }
+    if(!hit){ // un nombre más o un nombre menos: solo si hay un único alumno posible, y queda para revisar
+      for(const p of pruebas){ const t = tok(p); if(t.length<2) continue;
+        const c = alumnos.filter(a=>{ const u = tok(a.nombre); if(u.length<2) return false; const [ch,gr] = u.length<t.length ? [u,t] : [t,u]; return ch.length>=2 && gr.length-ch.length<=2 && ch.every(x=>gr.includes(x)); });
+        if(c.length===1){ hit = c; hit.parecido = p.trim(); break; } } }
+    if(!hit){ const n = txt.find(c=>tok(c).length>=2); if(n) _dniSin.push(n.trim()); return; }
+    if(hit.length>1){ _dniSin.push(hit[0].nombre+' (hay '+hit.length+' con ese nombre)'); return; }
+    const a = hit[0], y = R.get(a.id);
+    if(y && y.dni!==dni){ y.choque = true; return; }
+    if(!y || (y.parecido && !hit.parecido)) R.set(a.id, {a, dni, parecido:hit.parecido||'', si:!hit.parecido});
+  });
+  _dniHall = [...R.values()].filter(x=>{ if(x.choque) _dniSin.push(x.a.nombre+' (aparece con dos DNI)'); return !x.choque; });
+  dniPintar();
+}
+function dniElegidos(){
+  const solo = document.getElementById('dni-solo').checked, B = new Set(debCargar().map(d=>soloDni(d.identificador)));
+  return {B, L:_dniHall.filter(x=>x.a.dni!==x.dni && (!solo || B.has(x.dni)))};
+}
+function dniPintar(){
+  const {B,L} = dniElegidos(), ya = new Set(alumnos.map(a=>soloDni(a.dni)).filter(Boolean)), n = L.filter(x=>x.si).length, par = L.filter(x=>x.parecido);
+  const faltan = [...B].filter(d=>!ya.has(d)&&!L.some(x=>x.si&&x.dni===d)).length;
+  document.getElementById('dni-res').innerHTML = !_dniHall.length && !_dniSin.length ? `<p class="plan-nota">En los débitos hay ${B.size} personas; ${[...B].filter(d=>ya.has(d)).length} ya están vinculadas.</p>` :
+    `<div class="bk-resumen"><ul><li><strong>${n} alumno${n!==1?'s':''}</strong> para guardar</li>${_dniHall.length-L.length?`<li>${_dniHall.length-L.length} encontrados que no hace falta guardar (ya lo tienen o no están en los débitos)</li>`:''}<li>Después quedarían ${faltan} personas de los débitos sin vincular</li>${_dniSin.length?`<li>${_dniSin.length} de la lista no se reconocieron</li>`:''}</ul></div>
+    ${par.length?`<div class="dni-rev"><strong>Nombres parecidos: tildá los que sean la misma persona</strong>${par.map(x=>`<label><input type="checkbox" ${x.si?'checked':''} onchange="_dniHall[${_dniHall.indexOf(x)}].si=this.checked;dniPintar()"> ${miniEsc(x.a.nombre)} <small>en la lista: ${miniEsc(x.parecido)}</small></label>`).join('')}</div>`:''}
+    ${_dniSin.length?`<details class="bk-quienes" style="margin-top:10px"><summary>No reconocidos (${_dniSin.length})</summary><div style="max-height:120px;overflow:auto">${_dniSin.slice(0,200).map(miniEsc).join('<br>')}</div></details>`:''}`;
+  document.getElementById('dni-ok').disabled = !n; document.getElementById('dni-ok').textContent = n ? `Guardar ${n}` : 'Guardar';
+}
+function dniGuardar(){
+  if(guardadoBloqueado()) return;
+  const L = dniElegidos().L.filter(x=>x.si); if(!L.length) return;
+  L.forEach(x=>{ const a = alumnos.find(y=>y.id===x.a.id); if(a) a.dni = x.dni; });
+  save(); closeModal('modal-dni'); _dniHall = []; document.getElementById('dni-texto').value = '';
+  showToast(`${L.length} DNI guardado${L.length!==1?'s':''}`);
+}
+
 // ── Plan de pagos: ventana ──────────────────────────────────────
 let _planId = null, _planFilas = [];
 const planFecha = f=>f ? agDate(f).toLocaleDateString('es-AR',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'}) : '—';
@@ -8486,6 +8542,7 @@ function openEdit(id){
   document.getElementById('ed-nombre').value=a?a.nombre:'';
   document.getElementById('ed-cbu').value=a?a.cbu||'':'';
   document.getElementById('ed-tel').value=a?a.tel||'':'';
+  document.getElementById('ed-dni').value=a?a.dni||'':'';
   document.getElementById('ed-email').value=a?a.email||'':'';
   // Mostrar hipervínculos si hay datos
   const linksDiv = document.getElementById('ed-contacto-links');
@@ -8563,6 +8620,9 @@ function saveAlumno(){
     deuda:parseFloat(document.getElementById('ed-deuda').value)||0,
     observaciones:document.getElementById('ed-obs').value
   };
+  { const d = soloDni(document.getElementById('ed-dni').value);
+    if(d && !/^\d{7,8}$/.test(d)){ showToast('El DNI tiene que tener 7 u 8 números','error'); return; }
+    if(d) data.dni = d; else if(editingId!==-1){ const pv = alumnos.find(x=>x.id===editingId); if(pv) delete pv.dni; } }
   // Ciclo lectivo de ingreso: solo aplica a Vacante / Matrícula
   data.cicloIngreso = (nuevoEstado==='Vacante'||nuevoEstado==='Matrícula')
     ? (parseInt(document.getElementById('ed-ciclo').value)||cicloDefaultIngreso())
@@ -8654,7 +8714,72 @@ function toggleMesField(){
   document.getElementById('mes-field').style.display = tipo==='Cuota'?'block':'none';
 }
 // Misma ventana que "Registrar pago"; si el alumno no debe nada, muestra solo la parte de agregar la deuda
-function fichaAbrir(id){ openEdit(id); }
+const soloDni = v=>{ const d = String(v||'').replace(/\D/g,''); return (d.length===11 ? d.slice(2,10) : d).replace(/^0+/,''); }; // si viene un CUIL, toma el DNI
+// Asistencias, bonos y débitos se leían recién al entrar en su pestaña: la ficha los pide una vez
+let _fichaDatos = null;
+function fichaPrecarga(){
+  if(!_fichaDatos) _fichaDatos = (async ()=>{
+    await waitForFb();
+    if(!_bonosLoaded){ loadBonos(); _bonosLoaded = true; }
+    debSincronizarFirebase();
+    const [as, bo, de] = await Promise.all([ASIST_KEY, BONOS_KEY, DEB_KEY].map(k=>window._fb.get(k)));
+    if(as && !_asistData.length) _asistData = as;
+    if(bo) bonos = bo;
+    if(de) try{ localStorage.setItem(DEB_KEY, JSON.stringify(de)); }catch(e){}
+  })().catch(e=>{ _fichaDatos = null; throw e; });
+  return _fichaDatos;
+}
+function fichaDebitos(a){
+  const dni = soloDni(a.dni);
+  if(!dni) return '<p class="fi-vacio">Falta su DNI para vincularlo con el banco.</p>';
+  const L = debCargar().filter(d=>soloDni(d.identificador)===dni); if(!L.length) return '<p class="fi-vacio">No aparece en los débitos cargados.</p>';
+  const P = {}; L.forEach(d=>(P[d.periodoMes]=P[d.periodoMes]||[]).push(d));
+  const nom = p=>{ const [y,m] = p.split('-'); return (AG_MESES[Number(m)-1]||p); };
+  const mt = d=>miniEsc(debMotivoTexto(d.motivoCodigo).replace(/^R\d+ — /,''));
+  const cuenta = L.filter(d=>d.estado!=='aceptado' && /^R(02|03|04|13|15|18)$/.test(d.motivoCodigo||'')).sort((x,y)=>String(y.fechaRaw).localeCompare(String(x.fechaRaw)))[0];
+  const ult = Object.keys(P).sort().slice(-4).reverse();
+  const problema = cuenta && P[ult[0]].some(d=>d===cuenta);
+  return (problema?`<p class="fi-aviso">Problema con la cuenta: ${mt(cuenta).toLowerCase()}. Puede seguir rebotando hasta que se corrija.</p>`:'')+ult.map(p=>{
+    const D = P[p], ok = D.filter(d=>d.estado==='aceptado'), no = D.length-ok.length, mot = no ? [...new Set(D.filter(d=>d.estado!=='aceptado').map(mt))].join(', ').toLowerCase() : '';
+    return `<div class="fi-linea"><span>${nom(p)}<small>${ok.length?`Cobró ${fmt(ok.reduce((t,d)=>t+(d.importe||0),0))}`:''}${ok.length&&no?' · ':''}${no?`${no} rechazo${no!==1?'s':''}: ${mot}`:''}</small></span><span class="badge ${ok.length?'pagado':'debe'}">${ok.length?(no?'Cobrado en parte':'Cobrado'):'Rechazado'}</span></div>`; }).join('');
+}
+function fichaAbrir(id){
+  fichaPintar(id);
+  fichaPrecarga().then(()=>{ if(_fichaId===id && document.getElementById('modal-ficha').classList.contains('open')) fichaPintar(id); }).catch(()=>{});
+}
+let _fichaId = null;
+function fichaPintar(id){
+  _fichaId = id;
+  const a = alumnos.find(x=>x.id===id); if(!a) return;
+  const M = ['Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'], C = a.conceptos||[], e = miniEsc;
+  const pend = C.filter(c=>!c.pagado), mismo = n=>normalizar(n||'')===normalizar(a.nombre);
+  const dato = (t,v,campo)=>`<div class="fi-dato"><span>${t}</span><b>${v?e(v):'<em>Sin cargar</em>'}</b>${v?`<button type="button" onclick="fichaCopiar(this)" data-v="${e(v)}" aria-label="Copiar ${t}"><i class="ti ti-copy"></i></button>`:''}</div>`;
+  const caja = (ico,t,h,extra='')=>`<section class="fi-caja"><h3><i class="ti ti-${ico}"></i>${t}${extra}</h3>${h}</section>`;
+  const meses = M.map(m=>{ const c = C.filter(c=>c.tipo==='Cuota'&&c.mes===m), p = c.find(c=>!c.pagado), k = p ? (p.pagos&&p.pagos.length?'parte':'debe') : c.length ? 'ok' : 'nada';
+    return `<div class="fi-mes ${k}" title="${m}: ${{ok:'pagada',debe:'debe '+fmt(p?p.monto:0),parte:'falta '+fmt(p?p.monto:0),nada:'sin cuota cargada'}[k]}"><span>${m.slice(0,3)}</span><i class="ti ti-${{ok:'check',debe:'x',parte:'progress',nada:'minus'}[k]}"></i></div>`; }).join('');
+  const bs = BECAS_SOCIO.find(b=>mismo(b.alumno)), hp = HIJOS_PROF.find(h=>mismo(h.hijo)), pct = getBecaPctAlumno(a);
+  const beca = bs||hp ? `<p class="fi-grande">${Math.round(pct*100)}%</p><p>${bs?'Socioeconómica':'Hijo/a de profesor'+(hp.profesor?' ('+e(hp.profesor)+')':'')}${(bs||hp).suspendida?' · <b style="color:#B42318">suspendida este mes</b>':''}</p>` : '<p class="fi-vacio">No tiene beca.</p>';
+  const as = _asistData.filter(r=>r.alumnoId===id).sort((x,y)=>miniPeriodoKey(x.periodo).localeCompare(miniPeriodoKey(y.periodo))).slice(-4).map(r=>{ let d=0,s=0; r.materias.forEach(m=>{d+=parseFloat(m.clasesDadas)||0;s+=parseFloat(m.clasesAsistidas)||0;}); const p = d?s/d*100:0; return `<div class="fi-as"><span>${e(r.periodo.split(' ')[0])}</span><span class="fi-b"><span style="width:${p}%"></span></span><b>${Math.round(p)}%</b></div>`; }).join('') || '<p class="fi-vacio">Sin asistencias cargadas.</p>';
+  const bo = bonos.filter(b=>b.alumnoId===id||mismo(b.alumno)).map(b=>`<div class="fi-linea"><span>Bono ${e(b.numero||'s/n')}</span><span class="badge ${b.rindio?'pagado':'debe'}">${b.rindio?'Rendido':'Sin rendir'}</span></div>`).join('') || '<p class="fi-vacio">No tiene bonos.</p>';
+  const tel = _normalizarTelArg(a.tel||''), cc = a.carrera?colorCarrera(a.carrera):'#5B675F';
+  document.getElementById('ficha-cuerpo').innerHTML = `<header class="fi-cab" style="--cc:${cc}"><div><h2>${e(a.nombre)}</h2><p><span class="fi-carr">${e(a.carrera||'Sin carrera')}</span> ${e(a.anio||'')} año · Cuota ${fmt(a.cuota)}</p></div>
+      <span class="badge ${a.estado==='Al día'?'pagado':a.estado==='Debe'?'debe':a.estado==='Baja'?'baja':a.estado==='Acuerdo'?'acuerdo':'vacante'}">${e(a.estado)}</span><button type="button" class="fi-x" onclick="closeModal('modal-ficha')" aria-label="Cerrar"><i class="ti ti-x"></i></button></header>
+    <div class="fi-acc"><button class="btn primary" onclick="fichaIr(()=>openPago(${id}))"><i class="ti ti-cash"></i>Registrar pago</button>${a.estado!=='Baja'?`<button class="btn" onclick="fichaIr(()=>openAgregarDeuda(${id}))"><i class="ti ti-plus"></i>Agregar deuda</button>`:''}${a.estado!=='Baja'&&a.deuda>0&&!(a.acuerdo&&a.acuerdo.plan)?`<button class="btn" onclick="fichaIr(()=>planAbrir(${id}))"><i class="ti ti-calendar-dollar"></i>Plan de pagos</button>`:''}${tel?`<a class="btn" href="https://wa.me/${tel.replace(/\D/g,'')}" target="_blank" rel="noopener"><i class="ti ti-brand-whatsapp"></i>WhatsApp</a>`:''}<button class="btn" onclick="fichaIr(()=>openEdit(${id}))"><i class="ti ti-edit"></i>Editar</button></div>
+    <div class="fi-grid"><div>
+      ${caja('cash','Deuda',a.deuda>0?`<p class="fi-grande rojo">${fmt(a.deuda)}</p>${pend.map(c=>`<div class="fi-linea"><span>${e(conceptoNombre(c))}${c.pagos&&c.pagos.length?`<small>Ya pagó ${fmt(conceptoPagado(c))} a cuenta</small>`:''}</span><b>${fmt(c.monto)}</b></div>`).join('')}${(P=>P&&P.prox?`<div class="fi-linea fi-plan"><span>Plan: ${P.hechas} de ${P.n} pagos<small>${P.prox.vencida?'Atrasado':'Próximo'}: ${agCorta(P.prox.fecha)}, ${fmt(P.prox.falta)}</small></span><button type="button" class="btn sm" onclick="fichaIr(()=>planAbrir(${id}))">Ver plan</button></div>`:'')(a.estado==='Acuerdo'&&planInfo(a))}`:'<p class="fi-grande verde">Sin deuda</p>'+(a.saldoFavor?`<p>Saldo a favor: ${fmt(a.saldoFavor)}</p>`:''))}
+      ${caja('calendar-check','Cuotas del año',`<div class="fi-meses">${meses}</div><div class="fi-ley"><span class="ok">Pagada</span><span class="parte">Pagó una parte</span><span class="debe">Debe</span></div>`,`<button type="button" onclick="fichaIr(()=>abrirHistorialPagos(${id}))">Ver pagos ›</button>`)}
+      ${caja('credit-card','Débito automático',fichaDebitos(a))}
+      ${caja('note','Observaciones',a.observaciones?`<p>${e(a.observaciones)}</p>`:'<p class="fi-vacio">Sin observaciones.</p>')}
+    </div><div>
+      ${caja('address-book','Contacto',dato('Teléfono',a.tel)+dato('Mail',a.email)+dato('CBU',a.cbu))}
+      ${caja('award','Beca',beca)}
+      ${caja('checklist','Asistencia',as)}
+      ${caja('ticket','Bonos',bo)}
+    </div></div>`;
+  document.getElementById('modal-ficha').classList.add('open');
+}
+function fichaIr(fn){ closeModal('modal-ficha'); fn(); }
+function fichaCopiar(b){ const v = b.dataset.v; navigator.clipboard?.writeText(v).then(()=>showToast('Copiado: '+v),()=>showToast('No se pudo copiar','error')); }
 function copiarDato(idCampo, que){
   const v = document.getElementById(idCampo).value.trim();
   if(!v){ showToast('No hay '+que+' cargado','error'); return; }
@@ -9095,6 +9220,22 @@ function dashIrTab(tab){
   const el = document.getElementById('nav-dd-'+tab);
   switchTab(tab, el);
 }
+// Deuda separada por cuántas cuotas debe cada alumno
+function deudaAntiguedadHtml(lista){
+  if(!lista.length) return '';
+  const G = [['1','1 cuota','#E9A08F'],['2','2 cuotas','#D9705A'],['3','3 cuotas','#C2412D'],['4+','4 o más','#8E1B10'],['0','Otros conceptos','#8A958D']].map(([v,t,c])=>({v,t,c,n:0,d:0}));
+  lista.forEach(a=>{ const q = a.cuotasAdeudadas||0, g = G[q>=4?3:q>=1?q-1:4]; g.n++; g.d += a.deuda; });
+  const total = lista.reduce((t,a)=>t+a.deuda,0), vis = G.filter((g,i)=>i<4||g.n), max = Math.max(...vis.map(g=>g.d),1), pct = d=>Math.round(d/total*100);
+  return `<div class="dash-card antig"><h3><span><i class="ti ti-hourglass-high" style="margin-right:6px"></i>Deuda por antigüedad</span></h3>
+    ${G[3].n?`<p class="antig-dato"><strong>${G[3].n} alumno${G[3].n!==1?'s':''}</strong> ${G[3].n!==1?'deben':'debe'} 4 cuotas o más y ${G[3].n!==1?'juntan':'junta'} el <strong>${pct(G[3].d)}%</strong> de toda la deuda.</p>`:''}
+    ${vis.map(g=>`<button type="button" class="antig-fila" ${g.n?`onclick="dashIrCuotas('${g.v}')" title="Ver estos alumnos"`:'disabled'}><span class="antig-t">${g.t}</span><span class="antig-n">${g.n} alumno${g.n!==1?'s':''}</span><span class="antig-b"><span style="width:${g.n?Math.max(2,g.d/max*100):0}%;background:${g.c}"></span></span><span class="antig-d">${fmt(g.d)}</span><span class="antig-p">${pct(g.d)}%</span><i class="ti ti-chevron-right"></i></button>`).join('')}</div>`;
+}
+function dashIrCuotas(v){
+  switchTab('alumnos', document.getElementById('nav-dd-alumnos'));
+  verFuturos = false; clearFilters(); document.getElementById('fil-estado').value = ''; document.getElementById('fil-cuotas').value = v; document.getElementById('fil-orden').value = 'deuda-desc';
+  if(v==='0') document.getElementById('fil-estado').value = 'Debe';
+  page = 1; renderTable();
+}
 function dashIrAlumnosCarrera(carrera){
   switchTab('alumnos', document.getElementById('nav-dd-alumnos'));
   const sel = document.getElementById('fil-carrera');
@@ -9210,6 +9351,7 @@ function renderDashboard(){
       <div class="dash-kpi ${provVencidas>0?'red':'green'} clickable" onclick="dashIrTab('proveedores')" title="Ver Proveedores"><div class="dash-kpi-label">Facturas vencidas</div><div class="dash-kpi-val">${provVencidas}</div><div class="dash-kpi-sub">${provVencidas>0?fmt(provTotalVencido)+' · ':''}Ver Proveedores ›</div></div>
     </div>
 
+    ${deudaAntiguedadHtml(activos.filter(a=>a.deuda>0))}
     <!-- Detalle de la deuda: dos paneles que se acomodan según el ancho de pantalla -->
     <div class="dash-2col dash-panels">
       <div class="dash-card">
@@ -15771,7 +15913,7 @@ function debFilasFiltradas(rows){
 
   let filtradas = rows;
   if(q) filtradas = filtradas.filter(r =>
-    r.identificador.toLowerCase().includes(q) ||
+    r.identificador.toLowerCase().includes(q) || normalizar(debNombre(r.identificador)).includes(normalizar(q)) ||
     (r.referencia||'').toLowerCase().includes(q) ||
     (r.motivoTexto||'').toLowerCase().includes(q)
   );
@@ -15813,7 +15955,10 @@ function debExportarExcel(){
   }
 }
 
+let _debMapa = null;
+function debNombre(ident){ if(!_debMapa) _debMapa = new Map(alumnos.filter(a=>a.dni).map(a=>[soloDni(a.dni),a.nombre])); return _debMapa.get(soloDni(ident))||''; }
 function debRender(){
+  _debMapa = null;
   const rows = debCargar();
 
   if(!window._debOpenMonths){
@@ -15880,7 +16025,7 @@ function debRender(){
 
   let filtradas = rows;
   if(q) filtradas = filtradas.filter(r =>
-    r.identificador.toLowerCase().includes(q) ||
+    r.identificador.toLowerCase().includes(q) || normalizar(debNombre(r.identificador)).includes(normalizar(q)) ||
     (r.referencia||'').toLowerCase().includes(q) ||
     (r.motivoTexto||'').toLowerCase().includes(q)
   );
@@ -15955,7 +16100,7 @@ function debRender(){
           ? `<span class="deb-badge rechazado"><i class="ti ti-x"></i>Rechazado</span>`
           : `<span class="deb-badge aceptado"><i class="ti ti-circle-check"></i>Aceptado</span>`;
         return `<tr class="${r.estado==='rechazado' ? 'deb-row-rechazado' : ''}">
-          <td style="font-family:monospace;font-size:13px">${r.identificador}</td>
+          <td style="font-size:13px">${debNombre(r.identificador)?`<strong style="display:block">${miniEsc(debNombre(r.identificador))}</strong>`:''}<span style="font-family:monospace">${r.identificador}</span></td>
           <td style="font-size:13px">${r.fecha}</td>
           <td style="font-size:13px">${r.referencia}</td>
           <td style="text-align:right;font-size:13px">$${r.importe.toLocaleString('es-AR',{minimumFractionDigits:2})}</td>
@@ -18351,10 +18496,23 @@ function mostrarPPError(msg){
   </div>
 </div>
 
+<!-- MODAL cargar DNI -->
+<div class="overlay" id="modal-dni"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dni-titulo" style="max-width:640px">
+  <h2 id="dni-titulo"><i class="ti ti-id"></i> Cargar DNI desde una lista</h2>
+  <div class="info-box">Copiá la lista de la app principal, con nombre y DNI, y pegala acá. No importa si trae otras columnas. También podés elegir un Excel o CSV.</div>
+  <div class="field" style="margin-top:12px"><label for="dni-texto">Lista</label><textarea id="dni-texto" rows="6" style="height:auto;font-size:14px" placeholder="PEREZ Juan	12345678" oninput="dniLeer(this.value)"></textarea></div>
+  <button type="button" class="btn" onclick="document.getElementById('dni-file').click()"><i class="ti ti-file-spreadsheet"></i>Elegir Excel o CSV</button><input type="file" id="dni-file" accept=".xlsx,.xls,.csv" style="display:none" onchange="dniArchivo(this)">
+  <label style="display:flex;align-items:center;gap:8px;font-size:14px;margin:12px 0"><input type="checkbox" id="dni-solo" checked onchange="dniPintar()"> Guardar solo los que aparecen en los débitos del banco (recomendado)</label>
+  <div id="dni-res" role="status"></div>
+  <div class="modal-actions"><button class="btn" onclick="closeModal('modal-dni')">Cancelar</button><button class="btn primary" id="dni-ok" onclick="dniGuardar()" disabled>Guardar</button></div>
+</div></div>
+
 <!-- MODAL plan de pagos -->
 <div class="overlay" id="modal-plan"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="plan-titulo" style="max-width:560px">
   <h2 id="plan-titulo">Plan de pagos</h2><div id="plan-cuerpo"></div>
 </div></div>
+
+<div class="overlay" id="modal-ficha"><div class="modal" id="ficha-cuerpo" role="dialog" aria-modal="true" aria-label="Ficha del alumno"></div></div>
 
 <!-- MODAL cambios a varios alumnos -->
 <div class="overlay" id="modal-bulk-cambios">
@@ -18431,6 +18589,27 @@ function mostrarPPError(msg){
 .plan-lista>div{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #EAEFEB;font-size:14px}.plan-lista i{font-size:20px;margin:0;color:#5B675F}.plan-lista span{flex:1}.plan-lista b{text-align:right}.plan-lista small{display:block;font-size:13px;font-weight:400;color:#4A564E}.plan-lista .ok i{color:#0A7A2F}.plan-lista .ok b{color:#5B675F}.plan-lista .venc i,.plan-lista .venc small{color:#B42318}
 #plan-ok:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:480px){.plan-form{grid-template-columns:1fr 1fr}}
+.antig{margin:14px 0}.antig-dato{margin:0 0 10px;font-size:14px}
+.antig-fila{display:grid;grid-template-columns:120px 92px minmax(60px,1fr) 128px 46px 18px;gap:12px;align-items:center;width:100%;background:none;border:0;border-top:1px solid #EAEFEB;padding:10px 4px;font:inherit;font-size:14px;color:inherit;text-align:left;cursor:pointer}.antig-fila:hover:not(:disabled){background:#F7FAF7}.antig-fila:disabled{opacity:.5;cursor:default}
+.antig-t{font-weight:600}.antig-n,.antig-p,.antig-fila>i{color:#4A564E}.antig-b{height:14px;border-radius:4px;background:#EAEFEB;overflow:hidden}.antig-b>span{display:block;height:100%;border-radius:4px}.antig-d{font-weight:600;text-align:right;white-space:nowrap}.antig-p{text-align:right}
+@media(max-width:700px){.antig-fila{grid-template-columns:1fr auto;gap:4px 10px}.antig-b{grid-column:1/-1;order:5}.antig-n{grid-column:1;order:3;font-size:13px}.antig-d{order:2}.antig-p{order:4;font-size:13px}.antig-fila>i{display:none}}
+#ficha-cuerpo{max-width:900px;padding:0;background:#F3F6F3}
+.fi-cab{display:flex;align-items:center;gap:14px;padding:20px 24px 16px;background:#fff;border-top:5px solid var(--cc)}.fi-cab>div{flex:1;min-width:0}.fi-cab h2{margin:0!important;padding:0!important;border:0!important;font-size:22px!important}.fi-cab p{margin:5px 0 0;font-size:14px;color:#4A564E}
+.fi-carr{color:var(--cc);background:color-mix(in srgb,var(--cc) 10%,#fff);padding:2px 9px;border-radius:6px;font-weight:600}.fi-x{background:none;border:0;font-size:20px;cursor:pointer;padding:6px;color:#4A564E}
+.fi-acc{display:flex;flex-wrap:wrap;gap:8px;padding:0 24px 16px;background:#fff;border-bottom:1px solid #DDE4DE}.fi-acc a{text-decoration:none}
+.fi-grid{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;padding:16px 24px 24px;align-items:start}.fi-grid>div{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);min-width:0}
+.fi-caja{background:#fff;border:1px solid #DDE4DE;border-radius:12px;padding:14px 16px;font-size:14px}.fi-caja h3{display:flex;align-items:center;gap:7px;margin:0 0 10px;font-size:14px;font-weight:600}.fi-caja h3 button{margin-left:auto;background:none;border:0;font:inherit;font-size:14px;color:#0A6B2B;cursor:pointer}.fi-caja p{margin:0 0 4px}
+.fi-grande{font-size:24px;font-weight:700}.rojo{color:#B42318}.verde{color:#0A7A2F}.fi-vacio,.fi-dato em{color:#5B675F;font-style:normal;font-weight:400}
+.fi-linea{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-top:1px solid #EAEFEB}.fi-linea small{display:block;font-size:13px;color:#4A564E}
+.fi-dato{display:grid;grid-template-columns:70px minmax(0,1fr) 28px;align-items:center;gap:6px;padding:5px 0}.fi-dato>span{color:#4A564E;font-size:14px}.fi-dato b{font-weight:500;overflow-wrap:anywhere}.fi-dato button{background:none;border:0;color:#0A6B2B;cursor:pointer;padding:4px}
+.fi-meses{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.fi-mes{display:flex;align-items:center;justify-content:space-between;padding:7px 9px;border-radius:8px;font-size:14px;font-weight:600}.fi-mes i{margin:0}
+.fi-mes.ok,.fi-ley .ok::before{background:#d4edda}.fi-mes.debe,.fi-ley .debe::before{background:#f8d7da}.fi-mes.parte,.fi-ley .parte::before{background:#ffe8b3}.fi-mes.nada{background:#EAEFEB;color:#5B675F}.fi-mes.ok{color:#155724}.fi-mes.debe{color:#721c24}.fi-mes.parte{color:#7A4D00}
+.fi-ley{display:flex;gap:14px;margin-top:10px;font-size:13px;color:#4A564E}.fi-ley span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+.fi-aviso{background:#f8d7da;color:#721c24;border-radius:8px;padding:8px 10px;font-size:14px}.fi-linea>.badge{white-space:nowrap}
+.fi-as{display:grid;grid-template-columns:86px 1fr 42px;gap:8px;align-items:center;padding:4px 0;font-size:14px}.fi-b{height:8px;border-radius:4px;background:#EAEFEB;overflow:hidden}.fi-b>span{display:block;height:100%;background:#0A6B2B}.fi-as b{text-align:right}
+@media(max-width:700px){.fi-grid{grid-template-columns:minmax(0,1fr);padding:12px}.fi-mes{padding:7px 6px;font-size:13px}.fi-cab{padding:16px 14px 12px}.fi-acc{padding:0 14px 14px}.fi-cab h2{font-size:19px!important}}
+.dni-rev{border:1px solid #DDE4DE;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:14px;max-height:180px;overflow:auto}.dni-rev label{display:flex;align-items:center;gap:8px;margin-top:8px}.dni-rev small{color:#4A564E}
+#dni-ok:disabled{opacity:.45}
 .bk-dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 12px}
 .bk-quienes{border:1px solid #DDE4DE;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:14px}.bk-quienes summary{cursor:pointer;font-weight:600}
 #bk-quienes{max-height:130px;overflow-y:auto;margin-top:6px;color:#4A564E;line-height:1.6}
