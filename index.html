@@ -2146,6 +2146,7 @@ body>[id^="tab-"]{padding:0 24px 24px!important}
         <div class="tab-dropdown" id="dd-impexp">
           <div class="dd-sec">Importar</div>
           <button class="dd-item" onclick="abrirRestaurarDeudas();ddHide('dd-impexp')" title="Restaurar deudas desde el Excel exportado previamente"><i class="ti ti-refresh"></i>Restaurar deudas</button>
+          <button class="dd-item" onclick="rdAbrir();ddHide('dd-impexp')" title="Marcar las cuotas que se cobraron por débito automático"><i class="ti ti-credit-card"></i>Pagos por débito</button>
           <button class="dd-item" onclick="abrirImportarCaja();ddHide('dd-impexp')" title="Marcar cuotas como pagadas desde el Reporte de Caja"><i class="ti ti-file-import"></i>Caja</button>
           <button class="dd-item" onclick="abrirImportCBUs();ddHide('dd-impexp')" title="Asignar CBUs masivamente desde una lista de alumnos"><i class="ti ti-building-bank"></i>CBUs</button>
           <button class="dd-item" onclick="dniAbrir();ddHide('dd-impexp')" title="Cargar DNI desde una lista para vincular los débitos del banco"><i class="ti ti-id"></i>DNI</button>
@@ -3540,7 +3541,7 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
       <p style="font-size:13px;color:#5B675F;margin:4px 0 0">Historial de cobros por débito/CBU, con motivo de rechazo, buscando por identificador.</p>
     </div>
     
-  <div class="mini-head-actions"><button class="btn primary" onclick="debAbrirImport()"><i class="ti ti-file-import"></i>Subir CSV</button><details class="ui-actions"><summary class="btn">Acciones <i class="ti ti-chevron-down"></i></summary><div class="ui-actions-list"><button onclick="debExportarExcel();this.closest('details').open=false" class="btn ui-menu-btn" title="Exporta a Excel lo que se ve con los filtros actuales (período, estado, motivo)"><i class="ti ti-file-spreadsheet"></i>Exportar a Excel</button><button onclick="debBorrarTodo();this.closest('details').open=false" class="btn peligro ui-menu-btn" title="Borra todo el historial cargado"><i class="ti ti-trash"></i>Vaciar</button></div></details></div></div>
+  <div class="mini-head-actions"><button class="btn primary" onclick="rdAbrir()"><i class="ti ti-building-bank"></i>Registrar pagos del banco</button><button class="btn" onclick="debAbrirImport()" title="Solo carga el historial, no registra pagos"><i class="ti ti-file-import"></i>Subir CSV</button><details class="ui-actions"><summary class="btn">Acciones <i class="ti ti-chevron-down"></i></summary><div class="ui-actions-list"><button onclick="debExportarExcel();this.closest('details').open=false" class="btn ui-menu-btn" title="Exporta a Excel lo que se ve con los filtros actuales (período, estado, motivo)"><i class="ti ti-file-spreadsheet"></i>Exportar a Excel</button><button onclick="debBorrarTodo();this.closest('details').open=false" class="btn peligro ui-menu-btn" title="Borra todo el historial cargado"><i class="ti ti-trash"></i>Vaciar</button></div></details></div></div>
   
 
   <!-- Stats -->
@@ -4556,59 +4557,18 @@ Apariente, Luciano | 1003-1004 | V"></textarea>
   </div>
 </div>
 
-<!-- MODAL IMPORTAR PAGOS -->
-<div class="overlay" id="modal-import-pagos">
-  <div class="modal" style="max-width:680px">
-    <h2><i class="ti ti-file-import"></i> Importar pagos desde archivo</h2>
-
-    <div class="pagos-fmt-hint">
-      <strong>Formatos aceptados:</strong> <code>CSV</code> del banco (Reporte de Cobros, separador <code>;</code>) o <code>TXT</code> de Rendición (ancho fijo).<br>
-      El sistema detecta automáticamente el formato y usa el <strong>CBU</strong> para identificar a cada alumno.<br>
-      <strong>Recomendado:</strong> el CSV contiene más registros que el TXT — usá el CSV cuando puedas.
-    </div>
-
-    <div class="drop-zone" id="pagos-drop-zone" onclick="document.getElementById('pagos-file-input').click()">
-      <svg width="36" height="36" fill="none" viewBox="0 0 24 24"><path d="M12 2v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="#888" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <div style="font-size:14px;color:#4A564E;margin-top:4px">Arrastrá o hacé clic para seleccionar el CSV o TXT del banco</div>
-      <div style="font-size:12px;color:#5B675F;margin-top:4px" id="pagos-file-name">Ningún archivo seleccionado</div>
-      <input type="file" id="pagos-file-input" accept=".csv,.txt,.tsv" style="display:none" onchange="pagosProcesarArchivo(this.files[0])">
-    </div>
-
-    <div id="pagos-col-config" style="display:none">
-      <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
-        <label style="font-size:13px;color:#4A564E">Al cobrar, saldar:</label>
-        <select id="pagos-accion" style="font-size:13px;height:30px;border-radius:5px;border:1px solid #C5CFC7;padding:0 8px">
-          <option value="primero">Solo la deuda más antigua</option>
-          <option value="todos">Todas las deudas pendientes</option>
-        </select>
-        <button class="btn sm primary" onclick="pagosPrevisualizar()"><i class="ti ti-search"></i>Previsualizar</button>
-      </div>
-    </div>
-
-    <div id="pagos-import-status" class="pagos-import-status"></div>
-
-    <div id="pagos-preview-wrap">
-      <table id="pagos-preview-table">
-        <thead>
-          <tr>
-            <th>CBU</th>
-            <th>Alumno encontrado</th>
-            <th>Importe cobrado</th>
-            <th>Estado</th>
-            <th>Acción</th>
-          </tr>
-        </thead>
-        <tbody id="pagos-preview-tbody"></tbody>
-      </table>
-    </div>
-
-    <div class="modal-actions">
-      <button class="btn" onclick="closeModal('modal-import-pagos');pagosReset()">Cancelar</button>
-      <button class="btn primary" id="btn-confirmar-pagos" style="display:none" onclick="pagosConfirmar()"><i class="ti ti-check"></i>Confirmar importación</button>
-    </div>
+<!-- MODAL pagos por débito automático -->
+<div class="overlay" id="modal-rd"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="rd-titulo" style="max-width:720px">
+  <h2 id="rd-titulo"><i class="ti ti-building-bank"></i> Registrar pagos del banco</h2>
+  <div id="rd-elegir">
+    <div class="info-box">Elegí la <strong>Rendición de Cobros</strong> (TXT) o el <strong>Reporte de Cobros</strong> (CSV) que devuelve el Galicia. Primero te muestro todo y no se guarda nada hasta que confirmes.</div>
+    <div class="rd-soltar" id="rd-soltar" role="button" tabindex="0" onclick="document.getElementById('rd-file').click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" ondragover="event.preventDefault();this.classList.add('sobre')" ondragleave="this.classList.remove('sobre')" ondrop="event.preventDefault();this.classList.remove('sobre');rdLeer(event.dataTransfer.files[0])"><i class="ti ti-file-upload"></i><strong>Elegir archivo</strong><small>o arrastralo acá</small></div>
+    <input type="file" id="rd-file" accept=".txt,.csv" style="display:none" onchange="rdLeer(this.files[0]);this.value=''">
   </div>
-</div>
-
+  <div id="rd-error" class="rd-error" role="alert" style="display:none"></div>
+  <div id="rd-res"></div>
+  <div class="modal-actions"><button class="btn" onclick="closeModal('modal-rd')">Cancelar</button><button class="btn" id="rd-otro" style="display:none" onclick="rdReset()">Elegir otro archivo</button><button class="btn primary" id="rd-ok" style="display:none" onclick="rdRegistrar()">Registrar</button></div>
+</div></div>
 <!-- MODAL IMPORTAR CBUs -->
 <div class="overlay" id="modal-import-cbus">
   <div class="modal" style="max-width:700px">
@@ -5447,7 +5407,7 @@ function conceptoQuitarPago(c, monto){
     c.pagos = c.pagos.filter((_,k)=>k!==i); c.monto = _r2(total-conceptoPagado(c));
     if(!c.pagos.length) delete c.pagos;
   }
-  c.pagado = false; delete c.pagosOk;
+  c.pagado = false; delete c.pagosOk; delete c.debito; delete c.debitoFecha;
 }
 // Reparte un cobro que no alcanza: primero la cuota más vieja
 function pagoRepartir(a, idxs, monto){
@@ -6920,111 +6880,6 @@ function toggleProvMoreFilters(){
   if(btn) btn.textContent = abrir ? ' Menos filtros ▲' : ' Más filtros ▾';
 }
 
-// ── IMPORTAR PAGOS ────────────────────────────────────────────
-let pagosFilasCrudas = [];   // filas del CSV sin procesar
-let pagosHeaders     = [];   // encabezados detectados
-let pagosResultados  = [];   // resultados de la previsualización
-
-function abrirImportPagos(){
-  pagosReset();
-  document.getElementById('modal-import-pagos').classList.add('open');
-}
-
-function pagosReset(){
-  pagosFilasCrudas = [];
-  pagosHeaders     = [];
-  pagosResultados  = [];
-  pagosIdxCBU      = -1;
-  pagosIdxImporte  = -1;
-  pagosIdxObs      = -1;
-  pagosIdxFecha    = -1;
-  document.getElementById('pagos-file-name').textContent = 'Ningún archivo seleccionado';
-  document.getElementById('pagos-col-config').style.display = 'none';
-  document.getElementById('pagos-preview-wrap').style.display = 'none';
-  document.getElementById('btn-confirmar-pagos').style.display = 'none';
-  const st = document.getElementById('pagos-import-status');
-  st.className='pagos-import-status'; st.textContent='';
-  document.getElementById('pagos-file-input').value='';
-  const dz = document.getElementById('pagos-drop-zone');
-  dz.ondragover = e=>{ e.preventDefault(); dz.classList.add('drag'); };
-  dz.ondragleave = ()=> dz.classList.remove('drag');
-  dz.ondrop = e=>{ e.preventDefault(); dz.classList.remove('drag'); if(e.dataTransfer.files[0]) pagosProcesarArchivo(e.dataTransfer.files[0]); };
-}
-
-function pagosProcesarArchivo(file){
-  if(!file){ return; }
-  document.getElementById('pagos-file-name').textContent = file.name;
-  const reader = new FileReader();
-  reader.onload = e => {
-    const text = limpiarTexto(e.target.result);
-    const lineas = text.split(/\r?\n/).filter(l=>l.trim());
-    if(!lineas.length){ pagosStatus('err','El archivo está vacío.'); return; }
-
-    const esTXT = /^0001/.test(lineas[0]) ||
-                  (lineas.length > 1 && lineas[1].length > 200 && /^\d{26}/.test(lineas[1].slice(26,52)));
-
-    if(esTXT){
-      pagosFilasCrudas = [];
-      let cobrados = 0, rechazados = 0, noCobrados = 0;
-
-      for(const linea of lineas){
-        if(linea.length < 52) continue;                    // header/footer/líneas cortas
-        const cbu = linea.slice(26, 52);
-        if(!/^\d{26}$/.test(cbu)) continue;               // no es línea de datos
-
-        // Código resultado (pos 134-136 aprox, buscar R\d\d después de pos 100)
-        const codigoMatch = linea.slice(100).match(/R(\d\d)/);
-        const codigo = codigoMatch ? 'R'+codigoMatch[1] : '';
-
-        const importeMatch = linea.slice(68, 100).match(/(\d{9})/);
-        const importeCentavos = importeMatch ? parseInt(importeMatch[1]) : 0;
-        const importePesos = importeCentavos / 100;
-
-        const rechazado = codigo === 'R13' || codigo === 'R15';
-        const cobrado   = codigo === 'R10';
-
-        if(cobrado)   cobrados++;
-        else if(rechazado) rechazados++;
-        else noCobrados++;
-
-        pagosFilasCrudas.push([cbu, String(importeCentavos).padStart(9,'0'), rechazado ? codigo : '']);
-      }
-
-      if(!pagosFilasCrudas.length){ pagosStatus('err','No se encontraron registros válidos en el TXT.'); return; }
-
-      // Índices especiales para TXT (posición fija en el array simulado)
-      pagosIdxCBU     = 0;
-      pagosIdxImporte = 1;
-      pagosIdxObs     = 2;
-      pagosIdxFecha   = -1;
-
-      document.getElementById('pagos-col-config').style.display='';
-      pagosStatus('info', `TXT leído: ${pagosFilasCrudas.length} registros (${cobrados} cobrados R10, ${rechazados} rechazados, ${noCobrados} sin cobrar). Elegí la opción y hacé clic en "Previsualizar".`);
-
-    } else {
-      // ── Parsear CSV con separador ; ───────────────────────────
-      const sep = ';';
-      const rows = lineas.map(l=>l.split(sep).map(c=>c.trim().replace(/^"|"$/g,'')));
-      const iHeader = rows.findIndex(r=>r.some(c=>/C\.?B\.?U\.?/i.test(c)));
-      if(iHeader<0){ pagosStatus('err','No se encontró columna CBU en el archivo.'); return; }
-      pagosHeaders = rows[iHeader];
-      pagosFilasCrudas = rows.slice(iHeader+1).filter(r=>r.some(c=>c));
-      pagosIdxCBU      = pagosHeaders.findIndex(h=>/C\.?B\.?U\.?/i.test(h));
-      pagosIdxImporte  = pagosHeaders.findIndex(h=>/IMPORTE COBRADO/i.test(h));
-      pagosIdxObs      = pagosHeaders.findIndex(h=>/OBSERVA/i.test(h));
-      pagosIdxFecha    = pagosHeaders.findIndex(h=>/FECHA VTO|FECHA/i.test(h));
-      if(pagosIdxCBU<0){ pagosStatus('err','No se encontró la columna C.B.U. en el encabezado.'); return; }
-      if(!pagosFilasCrudas.length){ pagosStatus('err','No se encontraron filas con datos.'); return; }
-      document.getElementById('pagos-col-config').style.display='';
-      const rechazados = pagosFilasCrudas.filter(r=>/R13|R15/i.test(r[pagosIdxObs]||'')).length;
-      const cobrados = pagosFilasCrudas.length - rechazados;
-      pagosStatus('info', `CSV leído: ${pagosFilasCrudas.length} registros (${cobrados} cobrados, ${rechazados} rechazados). Elegí la opción y hacé clic en "Previsualizar".`);
-    }
-  };
-  reader.onerror = ()=> pagosStatus('err','Error al leer el archivo.');
-  reader.readAsText(file, 'latin1');
-}
-
 function normalizar(s){
   return (s||'').toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
@@ -7038,12 +6893,6 @@ function nombreKey(s){
     .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
     .replace(/[^a-z0-9\s]/g,' ')
     .replace(/\s+/g,' ').trim();
-}
-
-function buscarAlumnoPorCBU(cbu){
-  const cbuLimpio = (cbu||'').replace(/\s/g,'');
-  if(!cbuLimpio) return null;
-  return alumnos.find(a=>(a.cbu||'').replace(/\s/g,'')=== cbuLimpio) || null;
 }
 
 function buscarAlumno(nombre){
@@ -7063,90 +6912,6 @@ function buscarAlumno(nombre){
   return null;
 }
 
-function pagosPrevisualizar(){
-  const accion = document.getElementById('pagos-accion').value;
-
-  pagosResultados = [];
-  const tbody = document.getElementById('pagos-preview-tbody');
-  tbody.innerHTML = '';
-
-  const fmt$ = v => { if(v<=0) return '—'; const p=v.toFixed(2).split('.'); p[0]=p[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.'); return '$'+p[0]+','+p[1]; };
-
-  pagosFilasCrudas.forEach(fila=>{
-    const cbu         = (fila[pagosIdxCBU]||'').trim().replace(/\s/g,'');
-    const importeRaw  = pagosIdxImporte>=0 ? (fila[pagosIdxImporte]||'0') : '0';
-    const obs         = pagosIdxObs>=0     ? (fila[pagosIdxObs]||'') : '';
-    const rechazado   = /R13|R15/i.test(obs);
-
-    if(!cbu){ return; } // fila vacía
-
-    // Si importe cobrado = 0 y hay rechazo, saltar
-    const importeCentavos = parseInt(importeRaw.replace(/\D/g,''))||0;
-    const importePesos = importeCentavos / 100;
-
-    const alumno = buscarAlumnoPorCBU(cbu);
-    let tr = document.createElement('tr');
-
-    if(rechazado){
-      // Rechazado por el banco - mostrar pero no marcar
-      const nombreAl = alumno ? alumno.nombre : 'Sin CBU en sistema';
-      tr.className = 'skip';
-      tr.innerHTML = `<td><small style="font-family:monospace">${cbu}</small></td><td>${nombreAl}</td><td style="color:#B42318">${fmt$(importePesos)}</td><td><span style="color:#B42318;font-size:12px"><i class="ti ti-ban" style="margin:0 4px 0 0"></i>Rechazado (R13)</span></td><td style="color:#5B675F;font-style:italic">Sin acción</td>`;
-      pagosResultados.push({cbu, alumno, conceptosASaldar:[], rechazado:true});
-    } else if(!alumno){
-      tr.className = 'no-match';
-      tr.innerHTML = `<td><small style="font-family:monospace">${cbu}</small></td><td style="color:#B42318"><i class="ti ti-circle-x" style="margin:0 4px 0 0"></i>CBU no encontrado</td><td>${fmt$(importePesos)}</td><td>—</td><td style="color:#B42318">Ignorar</td>`;
-      pagosResultados.push({cbu, alumno:null, conceptosASaldar:[], rechazado:false});
-    } else {
-      const pendientes = (alumno.conceptos||[]).filter(c=>!c.pagado);
-      if(!pendientes.length){
-        tr.className = 'skip';
-        tr.innerHTML = `<td><small style="font-family:monospace">${cbu}</small></td><td><i class="ti ti-circle-check" style="margin:0 4px 0 0"></i>${alumno.nombre}</td><td>${fmt$(importePesos)}</td><td><span style="font-size:12px;color:#0A7A2F">✔ Cobrado</span></td><td style="font-style:italic;color:#5B675F">Sin deuda pendiente</td>`;
-        pagosResultados.push({cbu, alumno, conceptosASaldar:[], rechazado:false});
-      } else {
-        let conceptosASaldar = accion==='todos' ? pendientes : [pendientes[0]];
-        const etiquetas = conceptosASaldar.map(c=>`${c.tipo}${c.mes?' ('+c.mes+')':''}`).join(', ');
-        tr.className = 'match';
-        tr.innerHTML = `<td><small style="font-family:monospace">${cbu}</small></td><td><i class="ti ti-circle-check" style="margin:0 4px 0 0"></i>${alumno.nombre}</td><td>${fmt$(importePesos)}</td><td><span style="font-size:12px;color:#0A7A2F">✔ Cobrado</span></td><td style="color:#0A7A2F">Saldar: ${etiquetas}</td>`;
-        pagosResultados.push({cbu, alumno, conceptosASaldar, rechazado:false});
-      }
-    }
-    tbody.appendChild(tr);
-  });
-
-  document.getElementById('pagos-preview-wrap').style.display='';
-  const conAccion  = pagosResultados.filter(r=>r.conceptosASaldar.length>0).length;
-  const sinMatch   = pagosResultados.filter(r=>!r.alumno && !r.rechazado).length;
-  const rechazados = pagosResultados.filter(r=>r.rechazado).length;
-  pagosStatus('info', `Previsualización: ${conAccion} a actualizar · ${rechazados} rechazados por el banco · ${sinMatch} CBU no encontrado. Revisá y confirmá.`);
-  document.getElementById('btn-confirmar-pagos').style.display = conAccion>0?'':'none';
-}
-
-function pagosConfirmar(){
-  let actualizados=0, sinCambio=0;
-  pagosResultados.forEach(r=>{
-    if(!r.conceptosASaldar.length) return;
-    const a = alumnos.find(x=>x.id===r.alumno.id);
-    if(!a) return;
-    r.conceptosASaldar.forEach(cRef=>{
-      const cReal = a.conceptos.find(c=>c.tipo===cRef.tipo && c.mes===cRef.mes && !c.pagado);
-      if(cReal){ conceptoCerrar(cReal); actualizados++; }
-    });
-    recalcDeuda(a);
-  });
-  save();
-  renderStats();
-  renderAlumnosActual();
-  closeModal('modal-import-pagos');
-  pagosReset();
-  showToast(`Importación completada · ${actualizados} concepto/s marcado/s como pagado/s`);
-}
-
-function pagosStatus(tipo, msg){
-  const el = document.getElementById('pagos-import-status');
-  el.className='pagos-import-status '+tipo;
-  el.textContent=msg;
-}
 // ── FIN IMPORTAR PAGOS ────────────────────────────────────────
 
 // ── IMPORTAR CBUs ──────────────────────────────────────────────
@@ -15772,26 +15537,15 @@ function tasaTotal(metodo){
 // ══════════════════════════════════════════════════════════════
 const DEB_KEY = 'iscm_debitos_v1';
 
-// Diccionario de códigos de rechazo de débito automático (estándar bancario AR)
+// Motivos de rechazo tal como los informa el Galicia en su Reporte de Cobros
 const DEB_MOTIVOS = {
-  'R01':'Cuenta no habilitada para débitos',
-  'R02':'Cuenta inexistente',
-  'R03':'Baja del servicio / adhesión cancelada',
-  'R04':'Cuenta cerrada o suspendida',
-  'R05':'Titular fallecido',
-  'R06':'Rechazo por orden judicial',
-  'R07':'Cuenta bloqueada',
-  'R08':'Orden de no pagar (rechazo del titular)',
-  'R09':'Firma no autorizada',
-  'R10':'Fondos insuficientes',
-  'R11':'Importe inválido',
-  'R12':'Concepto/servicio no coincide',
-  'R13':'Sucursal / entidad / destino incorrecto',
-  'R14':'Débito duplicado',
-  'R15':'Error de formato en el archivo',
-  'R16':'Cuenta en moneda distinta',
-  'R17':'Falta de fondos',
-  'R18':'CBU inválido',
+  'R02':'Cuenta cerrada o suspendida',
+  'R03':'Cuenta inexistente',
+  'R04':'Número de cuenta inválido',
+  'R10':'Falta de fondos',
+  'R13':'Sucursal / entidad de destino inexistente',
+  'R15':'Baja del servicio',
+  'R17':'Error de formato',
 };
 function debMotivoTexto(codigo, extra){
   const c = (codigo||'').trim().toUpperCase();
@@ -15801,7 +15555,9 @@ function debMotivoTexto(codigo, extra){
 }
 
 function debCargar(){
-  try{ const s = localStorage.getItem(DEB_KEY); return s ? JSON.parse(s) : []; }catch(e){ return []; }
+  try{ const s = localStorage.getItem(DEB_KEY), L = s ? JSON.parse(s) : [];
+    L.forEach(d=>{ if(d.estado==='rechazado' && DEB_MOTIVOS[d.motivoCodigo]) d.motivoTexto = debMotivoTexto(d.motivoCodigo); }); // corrige los textos viejos
+    return L; }catch(e){ return []; }
 }
 function debGuardar(rows){
   localStorage.setItem(DEB_KEY, JSON.stringify(rows));
@@ -15830,6 +15586,120 @@ function debSincronizarFirebase(){
       debRender();
     });
   })();
+}
+
+// ══ PAGOS POR DÉBITO AUTOMÁTICO ═══════════════════════════════
+// Lee la rendición del Galicia, busca cada cobro por DNI (o CBU) y lo cruza con la cuota que tenga ese importe exacto.
+// TXT (ancho fijo): 0-3 tipo (0370 cobrado, 0360 rechazado) · 4-25 DNI · 26-51 CBU · 52-66 referencia · 67-74 fecha · 75-88 importe
+let _rd = null;
+function rdParsear(texto){
+  const L = texto.split(/\r\n|\n|\r/).filter(l=>l.trim()), out = []; let pie = null;
+  if(!L.length) throw new Error('El archivo está vacío.');
+  if(/^0001/.test(L[0])){
+    if(L[0][8]==='C') throw new Error('Este es el archivo que se le manda al banco. Necesito el que el banco devuelve: la Rendición de Cobros.');
+    L.forEach((l,i)=>{
+      const t = l.slice(0,4); if(t==='0001') return;
+      if(t==='9901'){ pie = {total:Number(l.slice(25,39)), n:Number(l.slice(39,46))}; return; }
+      const cod = (l.slice(100,200).match(/R\d\d/)||[''])[0], imp = l.slice(75,89), fin = l.trimEnd().match(/(\d{8})(\d{14})\d{8}$/);
+      if(!/^03[67]0$/.test(t) || !/^\d{14}$/.test(imp) || !/^\d{26}$/.test(l.slice(26,52)) || (t==='0370')!==!cod) throw new Error(`No entiendo la línea ${i+1} del archivo. Mandámela para revisarla: no se registró nada.`);
+      out.push({dni:soloDni(l.slice(4,26)), cbu:l.slice(26,52), ref:l.slice(52,67).trim(), fecha:l.slice(67,75), cent:!cod&&fin&&Number(fin[2])>0?Number(fin[2]):Number(imp), pedido:Number(imp), cod});
+    });
+    if(!pie) throw new Error('El archivo está cortado: le falta la última línea. Bajalo de nuevo del banco.');
+  } else if(/^EMPRESA;TRANSACCION/i.test(L[0])){
+    L.slice(1).forEach(l=>{ const f = l.split(';').map(c=>c.trim());
+      if(/^CANTIDAD DE FACTURAS A COBRAR/i.test(f[0])){ pie = {total:Number(f[3]), n:Number(f[1])}; return; }
+      if(/^CANTIDAD/i.test(f[0]) || f.length<12) return;
+      const cod = f[11], n = [f[8],f[9],f[10]].map(x=>parseInt(x,10)||0);
+      out.push({dni:soloDni(f[2]), cbu:f[3], ref:f[6], fecha:f[4], cent:cod?(n[2]||n[0]):(n[1]||n[0]), pedido:Math.max(...n), cod}); });
+    if(!pie) throw new Error('El archivo está cortado: le faltan los totales del final. Bajalo de nuevo del banco.');
+  } else throw new Error('No parece un archivo de cobros del Galicia. Elegí la Rendición de Cobros (TXT) o el Reporte de Cobros (CSV), sin abrirlos antes con Excel.');
+  if(!out.length) throw new Error('El archivo no tiene débitos.');
+  if(pie.n!==out.length || pie.total!==out.reduce((t,x)=>t+x.pedido,0)) throw new Error('Los débitos no suman lo que dice el total del archivo. Puede estar cortado o cambiado: bajalo de nuevo del banco.');
+  return out;
+}
+function rdPendientes(a){ return (a.conceptos||[]).map((c,i)=>({c,i})).filter(x=>!x.c.pagado); }
+function rdOrden(a, idxs){ return pagoRepartir(a, idxs, 1e12).map(x=>x.idx); } // de la más vieja a la más nueva
+function rdCruzar(filas){
+  const porDni = new Map(), porCbu = new Map(), meter = (m,k,a)=>{ if(k){ if(!m.has(k)) m.set(k,[]); m.get(k).push(a); } };
+  alumnos.forEach(a=>{ meter(porDni, soloDni(a.dni), a); meter(porCbu, String(a.cbu||'').replace(/\s/g,''), a); });
+  const uno = L=>{ if(!L) return null; const act = L.filter(a=>a.estado!=='Baja'); return act.length===1 ? act[0] : L.length===1 ? L[0] : null; };
+  const usados = new Set();
+  return filas.map(x=>{
+    const f = {...x, monto:x.cent/100}; if(x.cod) return {...f, tipo:'rechazado', a:uno(porDni.get(x.dni))||uno(porCbu.get(x.cbu))};
+    const a = uno(porDni.get(x.dni)) || (porDni.has(x.dni) ? null : uno((porCbu.get(x.cbu)||[]).filter(z=>!z.dni))); f.a = a;
+    if(!a) return {...f, tipo:'noesta'};
+    if((a.conceptos||[]).some(c=>c.debito===x.ref && (c.pagado || (c.pagos||[]).length))) return {...f, tipo:'ya'};
+    const P = rdPendientes(a).filter(p=>!usados.has(a.id+'|'+p.i)), ig = P.filter(p=>Math.abs(p.c.monto-f.monto)<0.015);
+    if(ig.length){
+      f.idx = rdOrden(a, ig.map(p=>p.i))[0] ?? ig[0].i; usados.add(a.id+'|'+f.idx);
+      const otra = (a.conceptos||[]).find(c=>c.pagado && !c.debito && c.tipo==='Cuota' && c.mes!==a.conceptos[f.idx].mes && Math.abs(c.monto-f.monto)<0.015);
+      // Mismo importe en otra cuota ya paga: puede ser esa la que se cobró y estar cargada a mano
+      if(otra) return {...f, tipo:'revisar', nota:`También tiene paga ${conceptoNombre(otra)}, del mismo importe.`};
+      return {...f, tipo:'ok', si:true};
+    }
+    if((a.conceptos||[]).some(c=>c.pagado && Math.abs(c.monto-f.monto)<0.015)) return {...f, tipo:'ya'};
+    return {...f, tipo:'revisar', idx:-1, nota:P.length ? 'Ninguna cuota pendiente tiene ese importe.' : 'No tiene nada pendiente en la app.'};
+  });
+}
+function rdReset(){ _rd = null; ['rd-res'].forEach(i=>document.getElementById(i).innerHTML=''); document.getElementById('rd-error').style.display = 'none'; document.getElementById('rd-elegir').style.display = ''; ['rd-ok','rd-otro'].forEach(i=>document.getElementById(i).style.display='none'); }
+function rdAbrir(){ rdReset(); document.getElementById('modal-rd').classList.add('open'); }
+async function rdLeer(file){
+  if(!file) return; rdReset(); const err = document.getElementById('rd-error');
+  try{ const filas = rdParsear(limpiarTexto(new TextDecoder('windows-1252').decode(await file.arrayBuffer()))); _rd = {F:rdCruzar(filas)}; }
+  catch(e){ err.textContent = e.message; err.style.display = ''; return; }
+  document.getElementById('rd-elegir').style.display = 'none'; document.getElementById('rd-otro').style.display = ''; rdPintar();
+}
+const rdSuma = L=>_r2(L.reduce((t,x)=>t+x.monto,0));
+function rdUsa(x){ if(!x.a || x.idx==null || x.idx<0 || (x.tipo==='ok' && !x.si) || !(x.tipo==='ok'||x.tipo==='revisar')) return 0; return Math.min(x.monto, x.a.conceptos[x.idx].monto); }
+function rdCambia(k, v){ const x = _rd.F[k]; if(x.tipo==='ok') x.si = v; else x.idx = Number(v); rdPintar(); }
+function rdPintar(){
+  const F = _rd.F, de = t=>F.map((x,k)=>({...x,k})).filter(x=>x.tipo===t), ok = de('ok'), rev = de('revisar'), ya = de('ya'), no = de('noesta'), rec = de('rechazado'), cob = F.filter(x=>!x.cod);
+  const van = F.filter(x=>rdUsa(x)>0), tomadas = new Set(van.map(x=>x.a.id+'|'+x.idx)), repe = van.length!==tomadas.size, dias = Math.round((agDate(agYmd(new Date()))-agDate(F[0].fecha.replace(/(....)(..)(..)/,'$1-$2-$3')))/864e5);
+  const quien = x=>x.a ? `<strong>${miniEsc(x.a.nombre)}</strong>` : `<strong>DNI ${miniEsc(x.dni)}</strong>`, det = x=>x.a ? miniEsc([x.a.carrera,x.a.anio,x.a.estado==='Baja'?'Inactivo':''].filter(Boolean).join(' · ')) : miniEsc(x.ref);
+  const caja = (t,L,fila,abierta,clase='')=>L.length?`<details class="rd-caja ${clase}" ${abierta?'open':''}><summary>${t} <b>${L.length}</b><span>${fmt(rdSuma(L))}</span></summary><div>${L.map(fila).join('')}</div></details>`:'';
+  const simple = x=>`<div class="rd-fila"><span>${quien(x)}<small>${det(x)}</small></span><b>${fmt(x.monto)}</b></div>`;
+  const opciones = x=>{ const P = rdPendientes(x.a); return `<select aria-label="Qué pagó ${miniEsc(x.a.nombre)}" onchange="rdCambia(${x.k},this.value)"><option value="-1">No registrar</option>${P.map(p=>`<option value="${p.i}" ${p.i===x.idx?'selected':''}>${miniEsc(conceptoNombre(p.c))} (${fmt(p.c.monto)})${p.c.monto-x.monto>0.009?' · queda debiendo '+fmt(p.c.monto-x.monto):''}</option>`).join('')}</select>`; };
+  const motivos = {}; rec.forEach(x=>(motivos[x.cod]=motivos[x.cod]||[]).push(x));
+  const total = rdSuma(cob), usa = _r2(van.reduce((t,x)=>t+rdUsa(x),0)), sobra = _r2(van.reduce((t,x)=>t+x.monto-rdUsa(x),0));
+  const linea = (t,n,m,c='')=>`<div class="${c}"><span>${t}</span><i>${n}</i><b>${fmt(m)}</b></div>`;
+  const resto = _r2(total-usa-rdSuma(ya)-rdSuma(no));
+  document.getElementById('rd-res').innerHTML = `<p class="rd-cab"><strong>Débito del ${debFormatearFecha(F[0].fecha)}</strong> · ${F.length} intentos: ${cob.length} cobrados y ${rec.length} rechazados</p>
+    ${dias>45?`<div class="rd-aviso">Este archivo es de hace ${dias} días. Si esos pagos ya los cargaste a mano, revisá bien antes de registrar.</div>`:''}
+    <div class="rd-total">${linea('Cobrado por el banco',cob.length,total,'rd-t')}${linea('Se registra ahora',van.length,usa)}${ya.length?linea('Ya estaba registrado',ya.length,rdSuma(ya)):''}${no.length?linea('No están en la app',no.length,rdSuma(no)):''}${Math.abs(resto)>0.009?linea('Sin registrar, para revisar',cob.length-van.length-ya.length-no.length,resto,'rd-falta'):`<p class="rd-cierra"><i class="ti ti-circle-check"></i> Cierra: suma justo lo que cobró el banco.</p>`}</div>
+    ${sobra>0.009?`<div class="rd-aviso">El banco cobró ${fmt(sobra)} más que lo que deben las cuotas elegidas. Esa diferencia no se registra.</div>`:''}
+    ${repe?'<div class="rd-aviso">Elegiste la misma cuota para dos cobros. Cambiá una para poder registrar.</div>':''}
+    ${caja('Para revisar',rev,x=>`<div class="rd-fila rd-rev"><span>${quien(x)}<small>${det(x)} · ${miniEsc(x.nota)}</small></span><b>${fmt(x.monto)}</b>${opciones(x)}</div>`,true,'rd-ama')}
+    ${caja('Se registran',ok,x=>`<label class="rd-fila"><input type="checkbox" ${x.si?'checked':''} onchange="rdCambia(${x.k},this.checked)"><span>${quien(x)}<small>${det(x)} · ${miniEsc(conceptoNombre(x.a.conceptos[x.idx]))}</small></span><b>${fmt(x.monto)}</b></label>`,false)}
+    ${caja('Ya estaban registrados',ya,simple,false)}
+    ${caja('No están en la app',no,simple,no.length<6)}
+    ${caja('Rechazados',rec,x=>`<div class="rd-fila"><span>${quien(x)}<small>${miniEsc(debMotivoTexto(x.cod))}</small></span><b>${fmt(x.monto)}</b></div>`,false)}
+    ${rec.length?`<p class="plan-nota">Rechazados: ${Object.entries(motivos).sort((a,b)=>b[1].length-a[1].length).map(([c,L])=>`${L.length} por ${miniEsc((DEB_MOTIVOS[c]||c).toLowerCase())}`).join(', ')}. No se les toca nada: la cuota sigue como deuda.</p>`:''}`;
+  const b = document.getElementById('rd-ok'); b.style.display = ''; b.disabled = repe; b.textContent = van.length ? `Registrar ${van.length} pago${van.length!==1?'s':''}` : 'Guardar en el historial';
+  b.classList.toggle('primary', !!van.length);
+}
+async function rdHistorial(F){ // suma los intentos al historial de Débitos, sin repetir los que ya estén
+  const nube = window._fb ? await window._fb.get(DEB_KEY) : null, L = Array.isArray(nube) ? nube : debCargar(), clave = d=>[soloDni(d.identificador),d.fechaRaw,d.referencia].join('|'), hay = new Set(L.map(clave));
+  const nuevas = F.map(x=>({identificador:x.dni, fecha:debFormatearFecha(x.fecha), fechaRaw:x.fecha, referencia:x.ref, importe:x.monto, estado:x.cod?'rechazado':'aceptado', motivoCodigo:x.cod, motivoTexto:x.cod?debMotivoTexto(x.cod):'', periodoMes:x.fecha.slice(0,4)+'-'+x.fecha.slice(4,6), periodoDia:Number(x.fecha.slice(6,8))})).filter(d=>!hay.has(clave(d)));
+  if(!nuevas.length) return 0;
+  const T = [...L,...nuevas], p = d=>`${d.periodoMes||''}-${String(d.periodoDia||0).padStart(2,'0')}`; T.sort((a,b)=>p(b).localeCompare(p(a)) || String(b.fechaRaw||'').localeCompare(String(a.fechaRaw||'')));
+  if(window._fb) await window._fb.set(DEB_KEY, T); localStorage.setItem(DEB_KEY, JSON.stringify(T)); debRender(); return nuevas.length;
+}
+async function rdRegistrar(){
+  if(!_rd || guardadoBloqueado()) return; const F = _rd.F, van = F.filter(x=>rdUsa(x)>0), btn = document.getElementById('rd-ok'); if(btn.disabled) return; btn.disabled = true;
+  // Si mientras tanto cambió algo de esos alumnos (en otra compu, por ejemplo), se vuelve a calcular
+  if(van.some(x=>alumnos.find(a=>a.id===x.a.id)!==x.a)){ _rd = {F:rdCruzar(F)}; rdPintar(); showToast('Los datos cambiaron mientras revisabas. Miralo de nuevo antes de registrar.','warn',7000); return; }
+  const antes = new Map(); let n = 0;
+  van.forEach(x=>{ const a = x.a, c = a.conceptos[x.idx]; if(!antes.has(a.id)) antes.set(a.id, JSON.stringify(a)); conceptoPagar(c, x.monto); c.debito = x.ref; c.debitoFecha = x.fecha; n++; });
+  antes.forEach((_,id)=>{ const a = alumnos.find(z=>z.id===id), est = a.estado; recalcDeuda(a); if(est==='Baja') a.estado = est; });
+  const despues = new Map([...antes.keys()].map(id=>[id, JSON.stringify(alumnos.find(a=>a.id===id))]));
+  const refrescar = ()=>{ save(); renderStats(); renderAlumnosActual(); if(tabActual==='acuerdos') renderAcuerdos(); dashRefrescarSiVisible(); };
+  if(n) refrescar(); closeModal('modal-rd'); _rd = null;
+  rdHistorial(F).then(h=>{ if(!n) showToast(h?`${h} intentos guardados en el historial de Débitos`:'Ese archivo ya estaba en el historial'); }).catch(()=>showToast('Los pagos se registraron, pero no se pudo guardar el historial de Débitos. Subí el CSV más tarde.','warn',8000));
+  if(n) mostrarDeshacer(`${n} pago${n!==1?'s':''} registrado${n!==1?'s':''}: ${fmt(_r2(van.reduce((t,x)=>t+x.monto,0)))}`, ()=>{
+    if(guardadoBloqueado()) return; let no = 0;
+    alumnos = alumnos.map(a=>{ if(!antes.has(a.id)) return a; if(JSON.stringify(a)!==despues.get(a.id)){ no++; return a; } return JSON.parse(antes.get(a.id)); });
+    refrescar(); showToast(no?`Se deshizo, salvo en ${no} que tuvo otros cambios después`:'Listo, quedó como estaba', no?'warn':'success');
+  }, 60000);
 }
 
 function debInit(){
@@ -18735,6 +18605,11 @@ function mostrarPPError(msg){
 .fal-h{font-size:14px;margin:16px 0 4px}.fal-lista>div{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid #EAEFEB;font-size:14px}.fal-lista>div:first-child{border-top:0}.fal-lista span{flex:1;min-width:0}.fal-lista small{display:block;font-size:13px;color:#4A564E}.fal-lista input{width:170px;height:36px;padding:0 10px;border:1px solid #C5CFC7;border-radius:8px;font:inherit;font-size:14px}.fal-lista input.mal{border-color:#B42318;background:#fdf0ee}
 @media(max-width:600px){.aum-tabla th:nth-child(2),.aum-tabla td:nth-child(2),.aum-tabla th:nth-child(5),.aum-tabla td:nth-child(5){display:none}.fal-lista>div{flex-wrap:wrap}.fal-lista span{flex-basis:100%}.fal-lista input{flex:1;min-width:130px;font-size:16px}}
 #ac-lista{max-height:min(380px,50vh);overflow:auto;border-top:1px solid #DDE4DE}#ac-lista>button,#ac-lista>.ac-no{display:flex;align-items:center;gap:10px;width:100%;padding:10px 8px;border:0;border-bottom:1px solid #EAEFEB;background:none;font:inherit;font-size:14px;color:inherit;text-align:left}#ac-lista>button{cursor:pointer}#ac-lista>button:hover,#ac-lista>button:focus-visible{background:#f0f8f0}#ac-lista span{flex:1;min-width:0}#ac-lista small{display:block;font-size:13px;color:#4A564E}#ac-lista b{color:#B42318;white-space:nowrap}#ac-lista .ac-no{color:#5B675F}#ac-lista em{font-size:13px;font-style:normal}
+.rd-soltar{display:flex;flex-direction:column;align-items:center;gap:4px;border:2px dashed #c9d3ca;border-radius:12px;padding:26px;margin-top:14px;cursor:pointer}.rd-soltar:hover,.rd-soltar.sobre,.rd-soltar:focus-visible{border-color:#0A6B2B;background:#f0f8f0}.rd-soltar i{font-size:28px;margin:0;color:#0A6B2B}.rd-soltar small{color:#4A564E;font-size:13px}.rd-error{background:#fdf0ee;border:1px solid #e6b3aa;color:#8E1B10;border-radius:8px;padding:10px 12px;font-size:14px;margin-top:12px}.rd-cab{font-size:14px;margin:0 0 10px}.rd-aviso{background:#fff8e6;border:1px solid #ecd28a;color:#6b4e00;border-radius:8px;padding:9px 12px;font-size:14px;margin:0 0 10px}
+.rd-total{border:1px solid #DDE4DE;border-radius:10px;padding:4px 14px;margin-bottom:12px;font-size:14px}.rd-total>div{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #EAEFEB}.rd-total>div>span{flex:1}.rd-total i{font-style:normal;color:#4A564E;min-width:34px;text-align:right}.rd-total b{min-width:130px;text-align:right}.rd-total .rd-t{font-weight:700}.rd-total .rd-falta{color:#8a5a00;border-bottom:0}.rd-cierra{color:#0A6B2B;font-weight:600;font-size:14px;margin:9px 0}
+.rd-caja{border:1px solid #DDE4DE;border-radius:10px;margin-bottom:8px;font-size:14px}.rd-caja summary{cursor:pointer;padding:10px 14px;font-weight:600}.rd-caja summary b{color:#4A564E;font-weight:500;margin-left:4px}.rd-caja summary span{float:right;font-weight:600}.rd-caja>div{max-height:300px;overflow:auto;border-top:1px solid #EAEFEB}.rd-ama{border-color:#ecd28a}.rd-ama>summary{background:#fff8e6;border-radius:10px}
+.rd-fila{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid #EAEFEB;flex-wrap:wrap}.rd-fila:last-child{border-bottom:0}.rd-fila>span{flex:1;min-width:0}.rd-fila small{display:block;font-size:13px;color:#4A564E}.rd-fila b{white-space:nowrap}.rd-rev select{flex:1 1 100%;width:100%;max-width:100%;min-width:0;height:36px;border:1px solid #C5CFC7;border-radius:8px;padding:0 8px;font:inherit;font-size:14px}#rd-ok:disabled{opacity:.45}
+@media(max-width:480px){.rd-total b{min-width:0}.rd-total{padding:4px 10px}.rd-fila{padding:8px 10px}}
 .dni-rev{border:1px solid #DDE4DE;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:14px;max-height:180px;overflow:auto}.dni-rev label{display:flex;align-items:center;gap:8px;margin-top:8px}.dni-rev small{color:#4A564E}
 #dni-ok:disabled{opacity:.45}
 .bk-dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 12px}
