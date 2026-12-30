@@ -1171,6 +1171,7 @@ img, svg{max-width:100%}
 
     async function _fbEscribirUnaVez(key, valor) {
       if (key === _SH_KEY) return _shEscribirUnaVez(valor); // débitos: se guarda partido en varios documentos
+      if (key === _AN_KEY) return _anEscribirUnaVez(valor); // años: ídem
       let anteriorStr = null;
       try {
         const prev = await getDoc(doc(db, "datos", key));
@@ -1210,7 +1211,8 @@ img, svg{max-width:100%}
           _fbFallidas.delete(key);
           ws.forEach(w => w.resolve());
         } catch (e) {
-          if (!q.waiters.length) _fbFallidas.set(key, valor); // se reintenta luego
+          // (los años no se reintentan solos: quien los guarda deshace y avisa)
+          if (!q.waiters.length && key !== _AN_KEY) _fbFallidas.set(key, valor); // se reintenta luego
           console.error("fbSet error", key, e);
           ws.forEach(w => w.reject(e));
         }
@@ -1397,11 +1399,98 @@ img, svg{max-width:100%}
       return () => { unIdx(); if (unLegacy) unLegacy(); unShards.forEach(un => un()); };
     }
 
+    // ── AÑOS ARCHIVADOS PARTIDOS EN VARIOS DOCUMENTOS ───────────────────
+    // Cada año guardado pesa ~0,6 MB y un documento de Firestore admite 1 MiB: con dos ya no
+    // entraba. Ahora cada año va en sus propios bloques; el resto de la app sigue usando
+    // _fb.get/_fb.set/_fb.listen con "iscm_anios_v1" y recibe/entrega la lista completa.
+    //   iscm_anios_v2_idx            → índice { anios:[{id,label,partes:[docId]}] }
+    //   iscm_anios_v2_<id>_<h>_pN    → texto JSON del año, en trozos
+    // El documento viejo iscm_anios_v1 NO se borra: queda como respaldo.
+    const _AN_KEY = 'iscm_anios_v1';
+    const _AN_IDX = 'iscm_anios_v2_idx';
+    const _AN_PFX = 'iscm_anios_v2_';
+    const _AN_MAX = 250000; // caracteres por bloque
+    const _anCache = new Map(); // docId -> texto que sabemos que está en la nube
+
+    function _anHash(t) { // el nombre del bloque depende del contenido: un bloque nunca se pisa con otro distinto
+      let h = 5381;
+      for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
+      return h.toString(36) + t.length.toString(36);
+    }
+    function _anPartir(anio) {
+      const t = JSON.stringify(anio), base = _AN_PFX + String(anio.id).replace(/[^A-Za-z0-9-]/g, '_') + '_' + _anHash(t) + '_p';
+      const out = [];
+      for (let i = 0; i < t.length;) {
+        let fin = Math.min(t.length, i + _AN_MAX);
+        const c = t.charCodeAt(fin - 1);
+        if (fin < t.length && c >= 0xD800 && c <= 0xDBFF) fin--; // no cortar un carácter doble al medio
+        out.push({ id: base + out.length, t: t.slice(i, fin) });
+        i = fin;
+      }
+      return out;
+    }
+    async function _anArmar(idx) {
+      const ids = idx.anios.flatMap(a => a.partes);
+      await Promise.all(ids.map(async id => {
+        if (_anCache.has(id)) return;
+        const sn = await getDoc(doc(db, "datos", id));
+        if (!sn.exists()) throw new Error('años: falta el bloque ' + id);
+        _anCache.set(id, JSON.parse(sn.data().v));
+      }));
+      return idx.anios.map(a => JSON.parse(a.partes.map(id => _anCache.get(id)).join('')));
+    }
+    async function _anEscribirUnaVez(lista) {
+      if (!Array.isArray(lista)) throw new Error('años: se esperaba una lista');
+      const partidos = lista.map(a => ({ a, partes: _anPartir(a) }));
+      const idx = { anios: partidos.map(p => ({ id: p.a.id, label: p.a.label || '', partes: p.partes.map(x => x.id) })) };
+      const trabajo = (async () => {
+        const prev = await getDoc(doc(db, "datos", _AN_IDX));
+        const previos = prev.exists() ? JSON.parse(prev.data().v).anios : [];
+        // 1º los bloques, 2º el índice: nadie ve un índice que apunta a bloques que no llegaron
+        for (const p of partidos) for (const x of p.partes) {
+          if (_anCache.get(x.id) === x.t) continue;
+          await setDoc(doc(db, "datos", x.id), { v: JSON.stringify(x.t) });
+          _anCache.set(x.id, x.t);
+        }
+        await setDoc(doc(db, "datos", _AN_IDX), { v: JSON.stringify(idx) });
+        return previos;
+      })();
+      trabajo.catch(() => {});
+      const previos = await Promise.race([
+        trabajo,
+        new Promise((_, rej) => setTimeout(() => rej(new Error("timeout de escritura")), 45000))
+      ]);
+      // Bloques de años eliminados: limpieza sin bloquear
+      const vigentes = new Set(idx.anios.flatMap(a => a.partes));
+      previos.flatMap(a => a.partes).filter(id => !vigentes.has(id)).forEach(id => {
+        _anCache.delete(id);
+        deleteDoc(doc(db, "datos", id)).catch(() => {});
+      });
+      const corto = l => JSON.stringify(l.map(a => ({ id: a.id, nombre: a.label || '' })));
+      auditRegistrar(_AN_KEY, corto(previos), corto(lista));
+    }
+    async function _anGet() {
+      const s = await getDoc(doc(db, "datos", _AN_IDX));
+      if (s.exists()) return _anArmar(JSON.parse(s.data().v));
+      const viejo = await getDoc(doc(db, "datos", _AN_KEY)); // todavía en el formato anterior
+      return viejo.exists() ? JSON.parse(viejo.data().v) : null;
+    }
+    function _anListen(callback) {
+      let vuelta = 0;
+      return onSnapshot(doc(db, "datos", _AN_IDX), async s => {
+        if (!s.exists()) return; // formato anterior: alcanza con la lectura inicial
+        const n = ++vuelta;
+        try { const l = await _anArmar(JSON.parse(s.data().v)); if (n === vuelta) callback(l); }
+        catch (e) { console.error("fbListen años", e); }
+      }, err => console.error("fbListen error", _AN_IDX, err));
+    }
+
     // Lee un valor de Firestore. Ante un error de red reintenta unas veces antes de rendirse;
     // si igual falla, lanza el error (quien llama tiene que saber que no pudo leer,
     // no asumir "no hay datos").
     async function fbGet(key) {
       if (key === _SH_KEY) return _shGet();
+      if (key === _AN_KEY) return _anGet();
       let ultimo;
       for (const espera of [0, 1500, 4000]) {
         if (espera) await _sleep(espera);
@@ -1424,6 +1513,7 @@ img, svg{max-width:100%}
     // dejaba de recibir lo que cargaban los demás.
     function fbListen(key, callback) {
       if (key === _SH_KEY) return _shListen(callback);
+      if (key === _AN_KEY) return _anListen(callback);
       let un = null, cancelado = false, intentos = 0, timer = null;
       const suscribir = () => {
         if (cancelado) return;
@@ -4644,7 +4734,7 @@ function openMatriculaCiclo(anio){
     return (a.conceptos||[]).some(c=>(c.tipo==='Matrícula'||c.tipo==='Diferencia') && (ing || c.ciclo===y));
   }).length;
   const faltan = !(mat.general>0 && mat.ef123>0 && mat.reserva>0);
-  const sinCierre = !aniosCargar().some(s=>s.tipo==='cierre-anio' && String(s.label).includes(String(y-1)));
+  const sinCierre = !yaPromovidos(y) && !aniosCargar().some(s=>s.tipo==='cierre-anio' && String(s.label).includes(String(y-1)));
   m.innerHTML = `<div class="modal" style="max-width:640px;max-height:85vh;overflow:auto">
     <h3>Aplicar matrícula ${y}</h3>
     <label style="display:block;font-size:13px;margin-bottom:8px">Año de la matrícula: <select id="mc-anio">${[def-1,def].map(a=>`<option value="${a}" ${a===y?'selected':''}>${a}</option>`).join('')}</select></label>
@@ -8739,6 +8829,7 @@ function openCierreMes(){
   document.getElementById('modal-cierre').classList.add('open');
 }
 function ejecutarCierre(){
+  if(guardadoBloqueado()) return;
   const nuevoMes = document.getElementById('cierre-mes').value.trim();
   if(!nuevoMes){showToast('Ingresá el nombre del nuevo mes','error');return;}
   if(/enero|febrero/i.test(nuevoMes)){
@@ -8755,12 +8846,13 @@ function ejecutarCierre(){
     const yearLabel = mes.match(/\d{4}/)?.[0] || new Date().getFullYear().toString();
     const guardar = confirm(`Estás pasando a ${nuevoMes}.\n\n¿Querés guardar un archivo del año ${yearLabel} antes de continuar?\n\nSi aceptás se guarda automáticamente. Si cancelás, el cierre se ejecuta igual pero sin archivar.`);
     if(guardar){
+      if(aniosBloqueado()) return;
       const snap = anioSnapshot();
       snap.label = yearLabel;
       const lista = aniosCargar();
       lista.unshift(snap);
-      aniosGuardar(lista);
-      showToast(`Año ${yearLabel} archivado automáticamente`);
+      aniosGuardar(lista).then(ok=> ok ? showToast(`Año ${yearLabel} archivado automáticamente`)
+        : alert(`El cierre de mes se hizo, pero el archivo del año ${yearLabel} NO se pudo guardar en la nube.\n\nGuardalo desde la sección Años.`));
     }
   }
 
@@ -8826,6 +8918,7 @@ function openCierreAnio(){
   const totalPromueven = porAnio['1°']+porAnio['2°']+porAnio['3°'];
 
   document.getElementById('cierre-anio-preview').innerHTML = `
+    ${yaPromovidos(cicloCalendario())?'<div class="dash-alert warn" style="margin-bottom:10px"><strong>Parece que el cierre de año ya se hizo:</strong> no hay alumnos en 1° para promover. No lo ejecutes otra vez.</div>':''}
     <div class="cierre-resumen-grid">
       <div class="cierre-kpi"><div class="cierre-kpi-val" style="color:#2980b9">${porAnio['1°']}</div><div class="cierre-kpi-label">1° → pasan a 2°</div></div>
       <div class="cierre-kpi"><div class="cierre-kpi-val" style="color:#27ae60">${porAnio['2°']}</div><div class="cierre-kpi-label">2° → pasan a 3°</div></div>
@@ -8850,7 +8943,15 @@ function openCierreAnio(){
   document.getElementById('modal-cierre-anio').classList.add('open');
 }
 
-function ejecutarCierreAnio(){
+// Si hay alumnos regulares pero ninguno en 1° (sin contar ingresantes), la promoción ya se hizo:
+// recién vuelve a haber en 1° cuando empiezan a cursar los ingresantes. No depende del archivo de "Años".
+function yaPromovidos(anioIngreso){
+  const reg = alumnos.filter(a=>a.estado!=='Baja' && !esVacMat(a));
+  return reg.length>20 && !reg.some(a=>a.anio==='1°' && !(Number(a.ingresoCiclo)>=anioIngreso));
+}
+let _cierreAnioEnCurso = false;
+async function ejecutarCierreAnio(){
+  if(_cierreAnioEnCurso || guardadoBloqueado() || aniosBloqueado()) return;
   const _chk = document.getElementById('cierre-anio-caja-chk');
   const cierraCaja = !!(_chk && _chk.checked);
   const _pc = cajaPeriodoActual(), _sc = cajaPeriodoSig(_pc);
@@ -8865,8 +8966,20 @@ function ejecutarCierreAnio(){
   const lista = aniosCargar();
   const previo = lista.find(c=>c.tipo==='cierre-anio' && (c.label===snap.label || Date.now()-c.id < 180*864e5));
   if(previo && !confirm('⚠ Ya hiciste un cierre de año ('+previo.label+', el '+previo.fechaGuardado+').\n\nSi lo ejecutás otra vez, los alumnos suben OTRO año.\n\n¿Ejecutarlo igual?')) return;
+  if(yaPromovidos(cicloCalendario())){
+    const t = prompt('⚠ PARECE QUE EL CIERRE DE AÑO YA SE HIZO\n\nNo hay ningún alumno en 1° para promover: los de 1° ya figuran en 2°. Si seguís, todos los de 2° y 3° suben OTRO año.\n\nPara cancelar, tocá Cancelar. Si estás seguro, escribí PROMOVER:');
+    if((t||'').trim().toUpperCase()!=='PROMOVER'){ showToast('Cierre de año cancelado. No se cambió nada.','info'); return; }
+  }
   lista.unshift(snap);
-  aniosGuardar(lista);
+  // Primero el archivo confirmado en la nube; recién después se promueve
+  _cierreAnioEnCurso = true;
+  showToast('Guardando el archivo del ciclo en la nube. No cierres la página…','info',6000);
+  let archivado = false;
+  try{ archivado = await aniosGuardar(lista); } finally { _cierreAnioEnCurso = false; }
+  if(!archivado){
+    alert('El cierre de año NO se hizo: no se pudo guardar el archivo del ciclo en la nube.\n\nNingún alumno cambió de año. Revisá la conexión, recargá la página y fijate en "Años": si aparece "'+snap.label+'", eliminalo antes de volver a intentar.');
+    return;
+  }
 
   let promovidos = 0;
   alumnos.forEach(a=>{
@@ -8879,7 +8992,8 @@ function ejecutarCierreAnio(){
     }
   });
 
-  save();renderStats();renderAlumnosActual();renderAnios();closeModal('modal-cierre-anio');
+  guardarAhora().then(ok=>{ if(!ok) showToast('La promoción quedó en esta PC pero no se confirmó en la nube. No cierres la pestaña y revisá la conexión.','error',10000); });
+  renderStats();renderAlumnosActual();renderAnios();closeModal('modal-cierre-anio');
   let cajaMsg = '';
   if(cierraCaja){
     const r = cajaCerrarMes(true);
@@ -9954,26 +10068,14 @@ document.querySelectorAll('#tab-aranceles input[type=number]').forEach(inp => {
 });
 
 // ── COBRANZA 2025 ──────────────────────────────────────────────
-const COBRANZA_DEFAULT = [
-  { mes:'Enero',     pp:7865552.95,  pmc:263726.60,   ef:1017947.67,  da:1101266.44  },
-  { mes:'Febrero',   pp:26010380.70, pmc:210980.98,   ef:2703136.66,  da:709212.88   },
-  { mes:'Marzo',     pp:46049184.64, pmc:598094.23,   ef:6014516.35,  da:5133639.15  },
-  { mes:'Abril',     pp:30292029.58, pmc:718165.26,   ef:2265958.67,  da:7929286.39  },
-  { mes:'Mayo',      pp:16146653.26, pmc:282134.91,   ef:319949.23,   da:6998735.73  },
-  { mes:'Junio',     pp:0,           pmc:0,            ef:0,           da:0           },
-  { mes:'Julio',     pp:0,           pmc:0,            ef:0,           da:0           },
-  { mes:'Agosto',    pp:0,           pmc:0,            ef:0,           da:0           },
-  { mes:'Septiembre',pp:0,           pmc:0,            ef:0,           da:0           },
-  { mes:'Octubre',   pp:0,           pmc:0,            ef:0,           da:0           },
-  { mes:'Noviembre', pp:0,           pmc:0,            ef:0,           da:0           },
-  { mes:'Diciembre', pp:0,           pmc:0,            ef:0,           da:0           },
-];
+const COBRANZA_DEFAULT = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
+  .map(mes=>({ mes, pp:0, pmc:0, ef:0, da:0 }));
 let COBRANZA_DATA = (()=>{
   try{ const s=localStorage.getItem('iscm_cobranza'); return s?JSON.parse(s):COBRANZA_DEFAULT; }catch(e){ return COBRANZA_DEFAULT; }
 })();
 // Sincronizar con Firebase al iniciar (asíncrono)
 (async ()=>{
-  await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); setTimeout(r,3000); });
+  await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); });
   if(!window._fb) return;
   const remote = await window._fb.get('iscm_cobranza');
   if(remote){ COBRANZA_DATA = remote; renderCobranza(); }
@@ -10322,18 +10424,9 @@ function cajaSave(){
 const BILLETES_DENOM = [20000,10000,2000,1000,500,200,100,50,20,10,1.3];
 const BILLETES_LABEL = ['$20.000','$10.000','$2.000','$1.000','$500','$200','$100','$50','$20','$10','$1,30'];
 
-// Estado inicial cargado desde el Excel (solo si no hay datos guardados)
-const CAJA_INITIAL_MOV = [
-  {fecha:'2026-05-04',desc:'Saldo inicial',ingreso:57101.3,egreso:0,obs:'Saldo actual'},
-  {fecha:'2026-05-04',desc:'Pago cuota',ingreso:50200,egreso:0,obs:''},
-  {fecha:'2026-05-04',desc:'Vuelto cuota',ingreso:0,egreso:2000,obs:''},
-  {fecha:'2026-05-06',desc:'Pago cuota',ingreso:80000,egreso:0,obs:''},
-  {fecha:'2026-05-06',desc:'Vuelto cuota',ingreso:0,egreso:4600,obs:''},
-  {fecha:'2026-05-07',desc:'Reparación pelotas',ingreso:0,egreso:27000,obs:''},
-  {fecha:'2026-05-11',desc:'Pago cuota',ingreso:100050,egreso:0,obs:''},
-  {fecha:'2026-05-12',desc:'Pago cuota',ingreso:48200,egreso:0,obs:''},
-];
-const CAJA_INITIAL_BILL = [8,7,10,39,24,4,1,1,0,0,1];
+// Estado inicial vacío (los datos reales viven en Firebase)
+const CAJA_INITIAL_MOV = [];
+const CAJA_INITIAL_BILL = [0,0,0,0,0,0,0,0,0,0,0];
 
 // Cargar estado desde localStorage o usar initial
 let _cajaLocal = null;
@@ -10349,7 +10442,7 @@ let cajaHist = (_cajaHistLocal && Array.isArray(_cajaHistLocal.meses)) ? _cajaHi
 
 // Sincronizar con Firebase al cargar
 (async ()=>{
-  await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); setTimeout(r,3000); });
+  await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); });
   if(!window._fb) return;
   const remote = await window._fb.get('iscm_caja_v1');
   if(remote){ cajaMovimientos=remote.movimientos; billetesQty=remote.billetes; cajaPeriodo=remote.periodo||cajaPeriodo; renderCaja(); }
@@ -11768,7 +11861,7 @@ function limpiarComasBecas(arr){
   if(typeof becaVerificarResetProgramado === 'function') becaVerificarResetProgramado();
 })();
 (async ()=>{
-  await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); setTimeout(r,3000); });
+  await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); });
   if(!window._fb) return;
   try{
     const remoteFecha = await window._fb.get('iscm_becas_reset_fecha');
@@ -13883,7 +13976,7 @@ function presupInit(){
   }
   // Sincronizar con Firebase
   (async ()=>{
-    await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); setTimeout(r,3000); });
+    await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); });
     if(!window._fb) return;
     const remote = await window._fb.get(PRESUP_KEY);
     if(remote && remote.length){ presupuestos=remote; if(presupAsignarNumeros()) presupGuardarStorage(); presupRefrescarSelector(); presupRefrescarListas(); }
@@ -14469,7 +14562,7 @@ function feriadosGuardar(){
   feriadosRender();
 }
 async function feriadosSincronizarFirebase(){
-  await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); setTimeout(r,3000); });
+  await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); });
   if(!window._fb) return;
   const aplicar = data=>{
     if(!data) return;
@@ -14605,7 +14698,7 @@ function concCargar(){
   feriadosSincronizarFirebase();
   // Sincronizar con Firebase
   (async ()=>{
-    await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); setTimeout(r,3000); });
+    await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); });
     if(!window._fb) return;
     const remote = await window._fb.get(CONC_KEY);
     if(remote){ concData=remote; concMigrarMetodosLegacy(concData); concRender(); }
@@ -14702,7 +14795,7 @@ function debSincronizarFirebase(){
   if(_debFbSyncIniciado) return;
   _debFbSyncIniciado = true;
   (async ()=>{
-    await new Promise(r=>{ if(window._fbReady) return r(); window.addEventListener('fbReady', r, {once:true}); setTimeout(r, 3000); });
+    await new Promise(r=>{ if(window._fbReady) return r(); window.addEventListener('fbReady',r,{once:true}); });
     if(!window._fb) return;
     try{
       const remote = await window._fb.get(DEB_KEY);
@@ -18471,7 +18564,7 @@ let rmData = (()=>{
 
 // Sincronizar con Firebase al arrancar
 (async ()=>{
-  await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); setTimeout(r,3000); });
+  await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); });
   if(!window._fb) return;
   const remote = await window._fb.get(RM_KEY);
   if(remote){ rmData = remote; renderResumenMensual(); }
@@ -18688,15 +18781,30 @@ function limpiarObservacionesFalta(){
 const ANIOS_KEY = 'iscm_anios_v1';
 let _anioViendoId = null;
 
+let _aniosMem = null;      // lista en memoria (la copia de esta PC puede no entrar en localStorage)
+let _aniosListo = false;   // true recién cuando se leyó la nube: antes no se guarda, para no perder años
 function aniosCargar(){
+  if(_aniosMem) return [..._aniosMem];
   try {
     const s = localStorage.getItem(ANIOS_KEY);
     return s ? JSON.parse(s) : [];
   } catch(e){ return []; }
 }
-function aniosGuardar(lista){
-  localStorage.setItem(ANIOS_KEY, JSON.stringify(lista));
-  if(window._fb) window._fb.set(ANIOS_KEY, lista).catch(()=>{});
+function aniosLocal(lista){
+  _aniosMem = lista;
+  try{ localStorage.setItem(ANIOS_KEY, JSON.stringify(lista)); }catch(e){ console.warn('años: no entran en el almacenamiento de esta PC', e); }
+}
+function aniosBloqueado(){
+  if(_aniosListo) return false;
+  showToast('Todavía no se pudieron leer los años guardados en la nube. Esperá unos segundos o recargá la página.','error',6000);
+  return true;
+}
+// Devuelve true solo si quedó guardado en la nube. Si falla, deja la lista como estaba.
+async function aniosGuardar(lista){
+  const antes = aniosCargar();
+  aniosLocal(lista);
+  try{ if(!window._fb) throw new Error('sin conexión con la nube'); await window._fb.set(ANIOS_KEY, lista); return true; }
+  catch(e){ console.error('aniosGuardar', e); aniosLocal(antes); return false; }
 }
 
 // Captura una instantánea completa del estado actual
@@ -18722,20 +18830,23 @@ function anioSnapshot(){
   };
 }
 
-function anioGuardarActual(){
+async function anioGuardarActual(){
+  if(aniosBloqueado() || guardadoBloqueado()) return;
   const label = prompt(`¿Con qué nombre guardás este archivo?\n(Ejemplo: 2026, Ciclo 2026, etc.)`, mes||new Date().getFullYear().toString());
   if(!label) return;
   const lista = aniosCargar();
   const snap = anioSnapshot();
   snap.label = label.trim();
   lista.unshift(snap); // más reciente primero
-  aniosGuardar(lista);
+  showToast('Guardando el año en la nube…','info');
+  const ok = await aniosGuardar(lista);
   renderAnios();
+  if(!ok){ showToast('No se pudo guardar el año en la nube. Revisá la conexión y probá de nuevo.','error',8000); return; }
   showToast(`Año "${snap.label}" guardado correctamente`);
 }
 
-function anioEliminar(){
-  if(!_anioViendoId) return;
+async function anioEliminar(){
+  if(!_anioViendoId || aniosBloqueado()) return;
   const lista = aniosCargar();
   const a = lista.find(x=>x.id===_anioViendoId);
   const msg = (a&&a.tipo==='cierre-anio')
@@ -18743,9 +18854,10 @@ function anioEliminar(){
     : '¿Eliminar este archivo guardado?';
   if(!confirm(msg)) return;
   const nuevaLista = lista.filter(x=>x.id!==_anioViendoId);
-  aniosGuardar(nuevaLista);
+  const ok = await aniosGuardar(nuevaLista);
   closeModal('modal-anio-detalle');
   renderAnios();
+  if(!ok){ showToast('No se pudo eliminar de la nube. Revisá la conexión y probá de nuevo.','error',8000); return; }
   showToast('Archivo eliminado', 'error');
 }
 
@@ -18929,11 +19041,14 @@ function anioVerDetalle(id){
 
 // Sincronizar años guardados desde Firebase al arrancar
 (async ()=>{
-  await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); setTimeout(r,3000); });
+  await new Promise(r=>{ if(window._fbReady)return r(); window.addEventListener('fbReady',r,{once:true}); });
   if(!window._fb) return;
-  const remote = await window._fb.get(ANIOS_KEY);
-  if(remote && remote.length){ aniosGuardar(remote); }
-  window._fb.listen(ANIOS_KEY, data=>{ if(data) aniosGuardar(data); });
+  for(const espera of [0, 10000, 30000]){
+    if(espera) await new Promise(r=>setTimeout(r, espera));
+    try{ aniosLocal(await window._fb.get(ANIOS_KEY) || []); _aniosListo = true; break; }
+    catch(e){ console.warn('años: no se pudo leer la nube', e); }
+  }
+  window._fb.listen(ANIOS_KEY, data=>{ if(data){ aniosLocal(data); _aniosListo = true; } });
 })();
 // ── FIN ARCHIVO POR AÑO ────────────────────────────────────────
 
@@ -19015,7 +19130,6 @@ function waitForFb(){
   return new Promise(r=>{
     if(window._fbReady) return r();
     window.addEventListener('fbReady', r, {once:true});
-    setTimeout(r, 3000);
   });
 }
 
@@ -21001,19 +21115,6 @@ function bonosPrint(){
 <!-- TOAST CONTAINER -->
 <div id="toast-container"></div>
 
-<!-- PRE-CARGA DE DATOS: Conciliación Bancaria (inyectado automáticamente) -->
-<script>
-(function() {
-  var CONC_KEY  = 'iscm_conciliacion_v1';
-  var SEED_FLAG = 'iscm_seed_mayo2026';   // marca de "ya se cargó esta planilla"
-  if (!localStorage.getItem(SEED_FLAG)) {
-    localStorage.setItem(SEED_FLAG, '1');  // marcar antes de cargar
-    var seedData = {"2026-05": [{"fecha": "2026-04-30", "metodo": "Boca de Pago", "bruto": 0, "comisionManual": null, "acreditado": null, "fechaAcred": "2026-05-05", "pasaMesSig": true, "conciliado": "Si", "obs": "Pasa a mayo. Corresponde del 30/04/2026 al 03/05/2026"}, {"fecha": "2026-04-30", "metodo": "Link Débito", "bruto": 48200.36, "comisionManual": null, "acreditado": null, "fechaAcred": "2026-05-05", "pasaMesSig": true, "conciliado": "No", "obs": "Pasa a mayo. Corresponde del 30/04/2026 al 03/05/2026"}, {"fecha": "2026-04-30", "metodo": "QR", "bruto": 2056585.86, "comisionManual": null, "acreditado": 2036678.18, "fechaAcred": "2026-05-04", "pasaMesSig": true, "conciliado": "Si", "obs": "Pasa a mayo. Corresponde del 30/04/2026 al 03/05/2026"}, {"fecha": "2026-05-04", "metodo": "Boca de Pago", "bruto": 281553.94, "comisionManual": 40279.91, "acreditado": 241274.03, "fechaAcred": "2026-05-06", "pasaMesSig": false, "conciliado": "Si", "obs": ""}, {"fecha": "2026-05-04", "metodo": "Link Débito", "bruto": 48200.36, "comisionManual": null, "acreditado": 47617.14, "fechaAcred": "2026-05-06", "pasaMesSig": false, "conciliado": "Si", "obs": ""}, {"fecha": "2026-05-04", "metodo": "QR", "bruto": 1729526.2, "comisionManual": null, "acreditado": 1712784.42, "fechaAcred": "2026-05-05", "pasaMesSig": false, "conciliado": "Si", "obs": ""}, {"fecha": "2026-05-05", "metodo": "Boca de Pago", "bruto": 150638.36, "comisionManual": 1822.71, "acreditado": 148815.65, "fechaAcred": "2026-05-07", "pasaMesSig": false, "conciliado": "Si", "obs": ""}, {"fecha": "2026-05-05", "metodo": "Link Débito", "bruto": 84629.4, "comisionManual": null, "acreditado": 83605.39, "fechaAcred": "2026-05-07", "pasaMesSig": false, "conciliado": "Si", "obs": ""}, {"fecha": "2026-05-05", "metodo": "QR", "bruto": 1585616.72, "comisionManual": null, "acreditado": 1570268.02, "fechaAcred": "2026-05-06", "pasaMesSig": false, "conciliado": "Si", "obs": ""}, {"fecha": "2026-05-06", "metodo": "Boca de Pago", "bruto": 148510.93, "comisionManual": 1796.98, "acreditado": null, "fechaAcred": "2026-05-08", "pasaMesSig": false, "conciliado": "No", "obs": ""}, {"fecha": "2026-05-06", "metodo": "QR", "bruto": 1289146.07, "comisionManual": null, "acreditado": 1276667.2, "fechaAcred": "2026-05-07", "pasaMesSig": false, "conciliado": "Si", "obs": ""}, {"fecha": "2026-05-07", "metodo": "QR", "bruto": 1204372.77, "comisionManual": null, "acreditado": 1192714.5, "fechaAcred": "2026-05-08", "pasaMesSig": false, "conciliado": "Si", "obs": ""}, {"fecha": "2026-05-08", "metodo": "Boca de Pago", "bruto": 181581.28, "comisionManual": 2197.13, "acreditado": 179384.15, "fechaAcred": "2026-05-12", "pasaMesSig": false, "conciliado": "Si", "obs": "Corresponde del 08/05/2026 al 10/05/2026"}, {"fecha": "2026-05-08", "metodo": "Link Débito", "bruto": 0, "comisionManual": null, "acreditado": null, "fechaAcred": "2026-05-12", "pasaMesSig": false, "conciliado": "Si", "obs": "Corresponde del 08/05/2026 al 10/05/2026"}, {"fecha": "2026-05-08", "metodo": "QR", "bruto": 5655946.4, "comisionManual": null, "acreditado": 5601197.06, "fechaAcred": "2026-05-11", "pasaMesSig": false, "conciliado": "Si", "obs": "Corresponde del 08/05/2026 al 10/05/2026"}, {"fecha": "2026-05-11", "metodo": "Boca de Pago", "bruto": 123519.54, "comisionManual": 1494.57, "acreditado": 122024.97, "fechaAcred": "2026-05-13", "pasaMesSig": false, "conciliado": "Si", "obs": ""}, {"fecha": "2026-05-11", "metodo": "Link Débito", "bruto": 87152.83, "comisionManual": null, "acreditado": 86098.28, "fechaAcred": "2026-05-13", "pasaMesSig": false, "conciliado": "Si", "obs": ""}, {"fecha": "2026-05-11", "metodo": "QR", "bruto": 1669049.59, "comisionManual": null, "acreditado": 1652893.19, "fechaAcred": "2026-05-12", "pasaMesSig": false, "conciliado": "Si", "obs": ""}, {"fecha": "2026-05-12", "metodo": "Boca de Pago", "bruto": 54610.25, "comisionManual": 660.78, "acreditado": null, "fechaAcred": "2026-05-14", "pasaMesSig": false, "conciliado": "No", "obs": ""}, {"fecha": "2026-05-12", "metodo": "Link Débito", "bruto": 162472.01, "comisionManual": null, "acreditado": null, "fechaAcred": "2026-05-14", "pasaMesSig": false, "conciliado": "No", "obs": ""}, {"fecha": "2026-05-12", "metodo": "QR", "bruto": 1734782.97, "comisionManual": null, "acreditado": 1717990.35, "fechaAcred": "2026-05-13", "pasaMesSig": false, "conciliado": "Si", "obs": ""}]};
-    localStorage.setItem(CONC_KEY, JSON.stringify(seedData));
-    console.log('[ISCM] Planilla Mayo 2026 cargada por primera vez.');
-  }
-})();
-</script>
 
 <!-- ════════════ BONOS DE CONTRIBUCIÓN · PROFESORES ════════════ -->
 <script>
